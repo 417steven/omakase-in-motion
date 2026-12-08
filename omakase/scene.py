@@ -60,6 +60,9 @@ class SceneCfg:
     grip_kv: float = 4.0
     grip_force: float = 6.0       # N, gripper force limit
     contact_timeconst: float = 0.004   # solref timeconst of pad/sushi contacts in fragile scenes
+    # sushi_model "balls" (omakase/balls.py): lattice of balls with elastoplastic bonds
+    ball_n: tuple = (6, 3, 3)
+    ball_dims: tuple = (0.0517, 0.025, 0.024)   # m, measured sushi (press test 2026-12-07)
 
 
 # --------------------------------------------------------------------------- robot
@@ -232,6 +235,16 @@ def build_xml(cfg: SceneCfg | None = None) -> str:
     _sub(s, "freejoint", name="sushi_free")
     if cfg.sushi_model == "split":
         _split_sushi(s, cfg)
+    elif cfg.sushi_model == "balls":
+        # the free "sushi" body stays as an invisible, non-colliding marker (SushiEnv looks it up);
+        # the real sushi is the ball lattice
+        from .balls import PARK, BallLattice, ball_bodies_xml
+        s.set("pos", _fmt(*PARK)); s.set("gravcomp", "1")
+        for gname in ("rice", "neta"):
+            _sub(s, "geom", name=gname, type="box", size="0.001 0.001 0.001", rgba="0 0 0 0", mass="1e-5",
+                 contype="0", conaffinity="0")
+        ball_bodies_xml(wb, BallLattice(cfg.ball_n, cfg.ball_dims), _sub, _fmt,
+                        contact_timeconst=cfg.contact_timeconst)
     else:
         _sub(s, "geom", name="rice", type="box", size="0.024 0.011 0.008", pos="0 0 0", rgba="0.97 0.97 0.93 1",
              mass="0.02", friction="1.0 0.01 0.001", condim="4", solref="0.006 1", solimp="0.9 0.98 0.002")

@@ -235,7 +235,7 @@ class FragileObs:
     def state(self, tracker: NoisyTracker, pad: PadSensor):
         """call once per control step, after tracker.update() and pad.update()"""
         e = self.env
-        true_w = e.fp.width + float(e.data.qpos[e.sq_qadr]) + e.fp.width_err
+        true_w = e.sushi_width_now() + e.fp.width_err
         # the gripper only knows its own finger position (servo reading), not how much the pads give
         self.h_open.appendleft(e.pos_to_gap(float(e.joint_state()[6])))
         self.h_pad.appendleft(pad.comp)
@@ -311,6 +311,10 @@ class FragileSushiEnv(SushiEnv):
     def sushi_comp(self):
         """current compression of the sushi across its width, m (>= 0)"""
         return max(0.0, -float(self.data.qpos[self.sq_qadr]))
+
+    def sushi_width_now(self):
+        """current width of the sushi across the closing direction, m (the ball sushi overrides it)"""
+        return self.fp.width + float(self.data.qpos[self.sq_qadr])
 
     def pad_comp(self):
         if not self.j_pads:

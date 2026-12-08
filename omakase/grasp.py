@@ -106,6 +106,26 @@ class Teacher(Strategy):
         return dict(v_mm_s=round(1000 * self.v, 2), frac=self.frac)
 
 
+class Oracle(Strategy):
+    """Privileged upper bound (2026-12-08): close at v until the TRUE contact force on both pads
+    reaches F (no sensor delay / noise). The controller also gets perfect tracking, no aim error
+    and the true width (GraspController checks `privileged`). Demonstrator for D / E / F."""
+    name = "oracle"
+    privileged = True
+
+    def __init__(self, F=0.5, v=0.010, gap_min=0.003):
+        self.F, self.v, self.gap_min = F, v, gap_min
+
+    def update(self, c, dt):
+        if float(np.min(c.env.pad_forces())) >= self.F:
+            return True
+        c.gap_cmd = max(self.gap_min, c.gap_cmd - self.v * dt)
+        return c.gap_cmd <= self.gap_min
+
+    def describe(self):
+        return dict(F_N=self.F, v_mm_s=round(1000 * self.v, 2), privileged=True)
+
+
 class ForceGuard:
     """Group C's stop rule wrapped around a learned policy's gripper command (D / F "force-rule" runs).
 
@@ -172,6 +192,9 @@ class GraspController:
                  fast_v=0.02, settle_s=0.15, hand_speed=0.25):
         self.env, self.strategy = env, strategy
         self.ik = IK(env)
+        self.privileged = bool(getattr(strategy, "privileged", False))
+        if tracker is None and self.privileged:          # perfect, never-occluded tracking
+            tracker = NoisyTracker(env, sigma_m=0.0, yaw_sigma=0.0, occlude=False)
         self.tracker = tracker or NoisyTracker(env)
         self.pad = pad or PadSensor()
         self.gate_err, self.gate_n, self.gate_timeout = gate_err, int(round(gate_s * FPS)), gate_timeout_s
@@ -197,7 +220,7 @@ class GraspController:
         self.hand = self.ik.fk(self.q_cmd)[0]
         self.hand_yaw = -math.pi / 4
         self.gap_cmd = e.gap0
-        self.width_cam = e.fp.width + e.fp.width_err          # what the camera says the width is
+        self.width_cam = e.fp.width + (0.0 if self.privileged else e.fp.width_err)   # camera's width
         self.gate_count, self.gate_timeout_hit = 0, False
         self.close_t = self.stop_t = None
         self.close_y = self.stop_y = None          # sushi position along the belt (m, belt end at +L/2)
@@ -221,7 +244,7 @@ class GraspController:
         """Tracking target: tracked sushi + velocity feed-forward + this episode's aim error
         along the closing direction (the controller does not know about the error)."""
         ax = np.array([math.cos(yaw), math.sin(yaw), 0.0])
-        return np.array([p[0] + v[0] * self.tau_ff, p[1] + v[1] * self.tau_ff, 0.0]) + ax * self.env.fp.offset
+        return np.array([p[0] + v[0] * self.tau_ff, p[1] + v[1] * self.tau_ff, 0.0]) + ax * (0.0 if self.privileged else self.env.fp.offset)
 
     def _goto(self, ph):
         self.phase, self.t_phase = ph, 0.0

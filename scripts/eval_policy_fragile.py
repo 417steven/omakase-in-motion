@@ -59,7 +59,16 @@ def main():
                     help="force threshold (N): the gripper stops by group C's rule instead of the policy")
     ap.add_argument("--grip-rule-v", type=float, default=0.010, help="closing speed limit for --grip-rule, m/s")
     ap.add_argument("--videos", type=int, default=2)
+    ap.add_argument("--trace", action="store_true",
+                    help="write trace_<seed>_v<speed>.csv per episode: gripper command (policy / guard), opening, "
+                         "pad forces, sushi lift and position relative to the pads (diagnosis, 2026-12-08)")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--balls", default=None, help="ball sushi: material json (results_balls/press_fit.json); "
+                    "one kind of sushi, so --t defaults to the single value 0.5 (only seeds the other draws)")
+    ap.add_argument("--timestep", type=float, default=1 / 4800, help="ball sushi: s; 1/9600 for the no-tear material")
+    ap.add_argument("--crush-set", type=float, default=3.0, help="ball sushi: mm, 夾散 rule")
+    ap.add_argument("--residual", default=None,
+                    help="group E: residual.pt from rl_residual_D.py, added (deterministic) to D's action")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
 
@@ -67,12 +76,25 @@ def main():
                                           args.n_action_steps, args.ddim_steps)
     adim = pcfg.output_features["action"].shape[0]
     variant = "D" if adim == 9 else "F"
-    env = FragileSushiEnv(pad="spring", render=True, cameras=("front", "wrist"))
+    if args.balls:
+        from omakase.balls import BallSushiEnv
+        from eval_balls import load_mat
+        env = BallSushiEnv(pad="spring", mat=load_mat(args.balls), render=True, cameras=("front", "wrist"),
+                           timestep=args.timestep, crush_set=args.crush_set / 1000)
+        if list(args.t) == list(T_GRID):
+            args.t = [0.5]
+    else:
+        env = FragileSushiEnv(pad="spring", render=True, cameras=("front", "wrist"))
     env.home_q = GraspController(env, Teacher()).home_q()
     tracker, pad, obsb, ik = NoisyTracker(env), PadSensor(), FragileObs(env), IK(env)
     ctl = DecomposedController(env, tracker, ik) if variant == "D" else None
     guard = ForceGuard(env, pad, F=args.grip_rule, v=args.grip_rule_v) if args.grip_rule else None
     group = variant + ("_rule" if guard else "")
+    res_net = None
+    if args.residual:
+        import residual as R
+        assert variant == "D", "--residual fine-tunes D"
+        res_net, group = R.load(args.residual), "E" + ("_rule" if guard else "")
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     rows, t0, ep = [], time.time(), 0
     for t in args.t:
@@ -92,7 +114,7 @@ def main():
                 if guard is not None:
                     guard.reset()
                 policy.reset()
-                frames, t_inf, grip_max = [], [], 0.0
+                frames, t_inf, grip_max, trace = [], [], 0.0, []
                 for k in range(cfg.max_steps):
                     tracker.update()
                     pad.update(float(env.pad_comp().mean()))
@@ -102,6 +124,11 @@ def main():
                         a = post(policy.select_action(pre(batch(st, obs, args.device))))
                     t_inf.append(time.perf_counter() - tic)
                     a = a.squeeze(0).float().cpu().numpy()
+                    a_pol = a.copy()                     # the policy's own output (D: 9-dim, before IK)
+                    if res_net is not None:
+                        if k % R.HOLD == 0:
+                            u = res_net.act(R.features(st, a_pol, pad.force_est), deterministic=True)[0]
+                        a, _ = R.apply(a_pol, u)
                     if ctl is not None:
                         a = ctl(a)
                     raw = float(a[6])
@@ -115,6 +142,19 @@ def main():
                         if raw < grip_max - 10:
                             env.mark_release()
                     obs, _ = env.step(a)
+                    if args.trace:
+                        pf = env.pad_forces()
+                        mid = 0.5 * (env.data.geom_xpos[env.g_pl] + env.data.geom_xpos[env.g_pr])
+                        rel = env.sushi_center() - mid
+                        trace.append(dict(k=k, t=round(env.data.time, 4), raw=round(raw, 3), cmd=round(float(a[6]), 3),
+                                          free=round(float(a_pol[8]), 3) if len(a_pol) > 8 else "",
+                                          guard=guard.mode if guard is not None else "",
+                                          opening_mm=round(1000 * env.opening(), 3),
+                                          f_l=round(float(pf[0]), 4), f_r=round(float(pf[1]), 4),
+                                          f_est=round(float(pad.force_est), 4),
+                                          lift_mm=round(1000 * env.max_lift, 2),
+                                          rel_x_mm=round(1000 * rel[0], 2), rel_y_mm=round(1000 * rel[1], 2),
+                                          rel_z_mm=round(1000 * rel[2], 2)))
                     if ep < args.videos and k % 2 == 0:
                         frames.append(np.concatenate([env.render("overview"), obs["front"], obs["wrist"]], 1))
                     if env.release_t is not None and env.data.time - env.release_t > 1.0:
@@ -125,13 +165,22 @@ def main():
                            offset_mm=round(1000 * fp.offset, 3), mu=round(fp.mu, 3), k_whole=round(fp.k_whole, 1),
                            break_ratio=round(fp.break_ratio, 4), vel_err=round(fp.vel_err, 4))
                 row.update(res)
-                row.update(strategy=f"policy_{pcfg.type}" + ("+force_rule" if guard else ""),
+                if args.balls:     # deformation only (no 夾散 rule, 2026-12-08): the score we report
+                    from balls_rescore import reclassify
+                    row["fail_deform"] = reclassify(row, None, False) or None
+                    row["success_deform"] = int(row["fail_deform"] is None)
+                row.update(strategy=f"policy_{pcfg.type}" + ("+residual" if res_net is not None else "")
+                           + ("+force_rule" if guard else ""),
                            infer_ms=round(1000 * float(np.mean(t_inf)), 2), sim_time_s=round(env.data.time, 2))
                 if guard is not None:
                     row.update(guard.describe())
                 rows.append(row)
                 print(f"[{len(rows)}] t={t} v={speed} seed={seed} -> {res['fail'] or 'OK'} "
-                      f"comp={res['max_comp_mm']:.2f}/{res['break_comp_mm']:.2f}  ({time.time()-t0:.0f}s)", flush=True)
+                      + (f"[deform-only: {row['fail_deform'] or 'OK'}, set {row.get('perm_set_mm', 0):.2f} mm] " if args.balls else "")
+                      + f"comp={res['max_comp_mm']:.2f}/{res['break_comp_mm']:.2f}  ({time.time()-t0:.0f}s)", flush=True)
+                if trace:
+                    with open(out / f"trace_{seed}_v{speed}.csv", "w", newline="", encoding="utf-8") as f:
+                        w = csv.DictWriter(f, fieldnames=list(trace[0])); w.writeheader(); w.writerows(trace)
                 if frames:
                     import imageio
                     imageio.mimsave(out / f"ep{ep:03d}_t{t}_v{speed}.mp4", frames, fps=15)
@@ -139,13 +188,18 @@ def main():
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with open(out / "episodes.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=keys); w.writeheader(); w.writerows(rows)
-    summ = {"policy": args.policy, "variant": variant, "group": group, "type": pcfg.type, "args": vars(args),
+    summ = {"policy": args.policy, "variant": "E" if res_net is not None else variant, "group": group, "type": pcfg.type, "args": vars(args),
             "success": float(np.mean([r["success"] for r in rows])),
             "fails": {FAIL_LABELS[k or None]: n for k, n in Counter(r["fail"] for r in rows).items()},
             "per_speed": {str(s): float(np.mean([r["success"] for r in rows if r["belt_speed"] == s])) for s in args.speed},
             "per_t": {str(t): float(np.mean([r["success"] for r in rows if r["t"] == t])) for t in args.t}}
+    if args.balls:
+        summ["success_deform"] = float(np.mean([r["success_deform"] for r in rows]))
+        summ["fails_deform"] = {FAIL_LABELS[k]: n for k, n in Counter(r["fail_deform"] for r in rows).items()}
+        summ["perm_set_mm_median"] = float(np.median([r.get("perm_set_mm") or 0.0 for r in rows]))
     (out / "summary.json").write_text(json.dumps(summ, indent=1, ensure_ascii=False), encoding="utf-8")
-    print(json.dumps({k: summ[k] for k in ("variant", "success", "fails", "per_speed", "per_t")}, ensure_ascii=False))
+    print(json.dumps({k: summ[k] for k in ("variant", "success", "fails", "per_speed", "per_t", "success_deform",
+                                            "fails_deform", "perm_set_mm_median") if k in summ}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
