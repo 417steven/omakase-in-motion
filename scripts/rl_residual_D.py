@@ -27,7 +27,9 @@ from __future__ import annotations
 import argparse
 import csv
 import multiprocessing as mp
+import os
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -38,7 +40,18 @@ import residual as R
 _W = {}
 
 
-def _winit(policy_path, mat_json, timestep, device, nact, ddim, threads):
+def _winit(policy_path, mat_json, timestep, device, nact, ddim, threads, egl, counter):
+    """device / egl: comma lists; worker k (in start order) takes entry k mod len, so with
+    --device cuda:0,cuda:1,cuda:2 the workers' D inference is spread over three GPUs (one GPU was
+    saturated by 16 workers, 2026-12-09); egl gives the matching MUJOCO_EGL_DEVICE_ID for rendering"""
+    with counter.get_lock():
+        k = counter.value
+        counter.value += 1
+    devs = device.split(",")
+    device = devs[k % len(devs)]
+    if egl:
+        eg = egl.split(",")
+        os.environ["MUJOCO_EGL_DEVICE_ID"] = eg[k % len(eg)]
     torch.set_num_threads(threads)
     from omakase.balls import BallSushiEnv
     from omakase.expert import IK
@@ -136,7 +149,10 @@ def main():
     ap.add_argument("policy", help="D checkpoint (pretrained_model folder)")
     ap.add_argument("--mat", default="results_balls/press_fit_notear.json")
     ap.add_argument("--timestep", type=float, default=1 / 9600)
-    ap.add_argument("--device", default="cpu", help="where each worker runs D (cpu keeps GPU 0 free)")
+    ap.add_argument("--device", default="cpu",
+                    help="where each worker runs D; a comma list (cuda:0,cuda:1) spreads the workers over GPUs")
+    ap.add_argument("--egl-devices", default="",
+                    help="comma list of MUJOCO_EGL_DEVICE_ID, one per --device entry (empty: keep the env's)")
     ap.add_argument("--threads", type=int, default=2, help="torch threads per worker")
     ap.add_argument("--n-action-steps", type=int, default=8)
     ap.add_argument("--ddim-steps", type=int, default=10)
@@ -160,22 +176,34 @@ def main():
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     eps = args.eps or 2 * args.workers
     torch.manual_seed(args.seed)
-    pool = mp.get_context("spawn").Pool(args.workers, initializer=_winit, initargs=(
-        args.policy, args.mat, args.timestep, args.device, args.n_action_steps, args.ddim_steps, args.threads))
-    n_in = pool.apply(_n_in_worker)                 # FragileObs state + D action (9) + force estimate
+    # ProcessPoolExecutor, not mp.Pool: when a worker is killed (the server7 container OOM-killed 3 of
+    # 24 on 2026-12-09) mp.Pool waits forever for its task; the executor raises BrokenProcessPool
+    ctx = mp.get_context("spawn")
+    pool = ProcessPoolExecutor(args.workers, mp_context=ctx, initializer=_winit, initargs=(
+        args.policy, args.mat, args.timestep, args.device, args.n_action_steps, args.ddim_steps, args.threads,
+        args.egl_devices, ctx.Value("i", 0)))
+    n_in = pool.submit(_n_in_worker).result()      # FragileObs state + D action (9) + force estimate
     net = R.Residual(n_in, args.hid, args.log_std)
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
-    seed_next = 2_000_000 + 100_000 * args.seed
+    seed_next, it0 = 2_000_000 + 100_000 * args.seed, 0
+    if (out / "residual.pt").exists():             # resume after a crash / container restart
+        ck = torch.load(out / "residual.pt", weights_only=False)
+        net.load_state_dict(ck["state_dict"])
+        if "opt" in ck:
+            opt.load_state_dict(ck["opt"])
+        it0 = ck["it"] + 1
+        seed_next = ck.get("seed_next", seed_next + it0 * eps)
+        print(f"resumed from {out / 'residual.pt'} at iteration {it0}", flush=True)
     log_f = open(out / "log.csv", "a", newline="", encoding="utf-8")
     log_w = None
     t0 = time.time()
     try:
-        for it in range(args.iters):
+        for it in range(it0, args.iters):
             weights = dict(n_in=n_in, hid=args.hid, state_dict={k: v.clone() for k, v in net.state_dict().items()})
             jobs = [(seed_next + i, args.speeds[(seed_next + i) % len(args.speeds)], weights, False, args.vel_err)
                     for i in range(eps)]
             seed_next += eps
-            outs = pool.map(_episode, jobs)
+            outs = list(pool.map(_episode, jobs))
             infos = [o[1] for o in outs]
             trajs = [o[0] for o in outs if len(o[0][0])]
             X = np.concatenate([t[0] for t in trajs]); U = np.concatenate([t[1] for t in trajs])
@@ -220,16 +248,20 @@ def main():
                        fails=";".join(f"{k}:{sum(i['fail'] == k for i in infos)}" for k in sorted({i["fail"] for i in infos})),
                        wall_s=round(time.time() - t0))
             if log_w is None:
-                log_w = csv.DictWriter(log_f, fieldnames=list(row)); log_w.writeheader()
+                log_w = csv.DictWriter(log_f, fieldnames=list(row))
+                if log_f.tell() == 0:
+                    log_w.writeheader()
             log_w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}); log_f.flush()
             print(f"it {it}: success {row['success']:.2f} set {row['perm_set_mm']:.2f}mm ret {row['ret']:.3f} "
                   f"std {row['std']:.3f} kl {row['kl']:.4f} [{row['fails']}] ({row['wall_s']}s)", flush=True)
-            ck = dict(n_in=n_in, hid=args.hid, state_dict=net.state_dict(), args=vars(args), it=it)
-            torch.save(ck, out / "residual.pt")
+            ck = dict(n_in=n_in, hid=args.hid, state_dict=net.state_dict(), args=vars(args), it=it,
+                      opt=opt.state_dict(), seed_next=seed_next)
+            torch.save(ck, out / "residual.pt.tmp")     # atomic: a kill mid-save leaves the old file
+            os.replace(out / "residual.pt.tmp", out / "residual.pt")
             if (it + 1) % args.save_every == 0:
                 torch.save(ck, out / f"residual_it{it + 1:03d}.pt")
     finally:
-        pool.terminate()
+        pool.shutdown(wait=False, cancel_futures=True)
         log_f.close()
 
 

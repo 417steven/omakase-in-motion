@@ -15,6 +15,8 @@ docs/*
 !docs/omakase_模擬報告_硬壽司與易碎壽司_2026-12-06.pdf
 !docs/omakase_fragile_分組報告_2026-12-06.pdf
 !docs/omakase_模擬報告_簡報_最終版_含影片.pptx
+!docs/omakase_模擬報告_簡報_最終版_含影片_含DF.pptx
+!docs/ball_sushi_report_2026-12-09_含訓練細節.pptx
 
 # MuJoCo warning log
 MUJOCO_LOG.TXT

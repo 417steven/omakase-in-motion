@@ -41,14 +41,29 @@ if [ ! -f data/oracle_DF.done ]; then
   touch data/oracle_DF.done
 fi
 
+# Checkpoint every SAVE_FREQ steps and resume from checkpoints/last when re-run, so a killed
+# run (the server containers were all restarted at 21:07 on 2026-12-08) loses at most SAVE_FREQ steps.
+SAVE_FREQ=${SAVE_FREQ:-10000}
 train() { # variant seed
   local name=${POLICY}_oracle_$1_s$2
-  [ -d outputs/$name/checkpoints/last ] && return
-  lerobot-train --dataset.repo_id=local/oracle_$1 --dataset.root=data/oracle_$1 \
-    --dataset.image_transforms.enable=true --seed=$2 \
-    --policy.type=$POLICY --policy.push_to_hub=false --policy.device=cuda \
-    --output_dir=outputs/$name --job_name=$name --steps=$STEPS --batch_size=32 --save_freq=$STEPS \
-    --num_workers=8 > outputs/$name.log 2>&1
+  local d=outputs/$name final=outputs/$name/checkpoints/$(printf %06d $STEPS)
+  [ -f $final/pretrained_model/model.safetensors ] && return
+  if [ -f $d/checkpoints/last/pretrained_model/train_config.json ]; then
+    echo "$(date) resume $name from $(readlink $d/checkpoints/last || echo last)"
+    lerobot-train --config_path=$d/checkpoints/last/pretrained_model/train_config.json --resume=true \
+      >> $d.log 2>&1
+  else
+    rm -rf $d    # killed before its first checkpoint: start clean (lerobot refuses an existing dir)
+    lerobot-train --dataset.repo_id=local/oracle_$1 --dataset.root=data/oracle_$1 \
+      --dataset.image_transforms.enable=true --seed=$2 \
+      --policy.type=$POLICY --policy.push_to_hub=false --policy.device=cuda \
+      --output_dir=$d --job_name=$name --steps=$STEPS --batch_size=32 --save_freq=$SAVE_FREQ \
+      --num_workers=8 > $d.log 2>&1
+  fi
+  # keep only the final checkpoint (each one is ~3.3 GB with the optimizer state)
+  [ -f $final/pretrained_model/model.safetensors ] && \
+    find $d/checkpoints -mindepth 1 -maxdepth 1 -name '[0-9]*' ! -name $(basename $final) -exec rm -rf {} +
+  return 0
 }
 
 ev() { # variant seed speed
