@@ -9,7 +9,8 @@ Get the code and experiment design working in sim before moving to the real arm.
 - **Hard sushi (nigiri / tamago) pipeline:** this README. `omakase/`, `scripts/gen_demos.py`, `scripts/eval_policy.py`, `scripts/run_*.sh`.
 - **Fragile rice-only sushi** (soft pads, force rule, groups A–F, parameters still to be measured on the real arm): [README_fragile.md](README_fragile.md). Its scene options default to the hard-sushi scene, so both share the same code.
 - **Final report and slides:** `docs/`.
-- **Not included (too large for git):** datasets (`data/`, ~7.6 GB), trained checkpoints (`outputs/`, ~27 GB), per-episode results and videos (`results*/`, `videos/`). They stay on the lab NAS under `Workspace/Steven/omakase_sim` and `Workspace/Steven/omakase_fragile`.
+- **Trained models:** on this repository's [Releases](https://github.com/417steven/omakase-in-motion/releases) page, one tar per model (the `pretrained_model` folder only, no optimizer state): `models-hard-2026-12-14` (ACT / Diffusion Policy, hard sushi) and `models-fragile-2026-12-14` (D, F and E, fragile sushi).
+- **Not included (too large for git):** datasets (`data/`, ~7.6 GB), full training outputs (`outputs/`, ~27 GB), per-episode results and videos (`results*/`, `videos/`). They stay on the lab NAS under `Workspace/Steven/omakase_sim` and `Workspace/Steven/omakase_fragile`.
 - **Setup:** Python 3.12, `pip install -r requirements.txt` (MuJoCo 4.0, LeRobot 0.7).
 
 ```

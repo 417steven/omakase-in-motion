@@ -86,24 +86,29 @@ def build(lat: BallLattice, timestep, mu=0.55, disk_mu=0.9, video=False):
     wb = _sub(root, "worldbody")
     if video:
         _sub(wb, "light", directional="true", pos="0.1 -0.2 0.4", dir="-0.25 0.5 -1", diffuse="0.5 0.5 0.5")
+    tc = os.environ.get("PRESS_CONTACT_TC")      # contact-stiffness probe (2026-12-10): floor and disk too
+    hard = dict(solref=f"{float(tc):g} 1", solimp="0.95 0.99 0.0005") if tc else {}
     _sub(wb, "geom", name="floor", type="plane", size="0.2 0.2 0.01", friction=f"{disk_mu:g} 0.005 0.0001",
-         **look.get("floor", {}))
-    ball_bodies_xml(wb, lat, _sub, _fmt, friction=mu, park=(0, 0, 0.1))
+         **look.get("floor", {}), **hard)
+    ball_bodies_xml(wb, lat, _sub, _fmt, friction=mu, park=(0, 0, 0.1), root=root)
     b = _sub(wb, "body", name="disk", mocap="true", pos="0 0 0.2")
     _sub(b, "geom", name="disk", type="box", size="0.04 0.022 0.003", friction=f"{disk_mu:g} 0.005 0.0001",
-         solref="0.004 1", solimp="0.95 0.99 0.0005", **look.get("disk", {}))
+         solref=f"{float(tc) if tc else 0.004:g} 1", solimp="0.95 0.99 0.0005", **look.get("disk", {}))
     # width test: two kinematic pads like the gripper's (10 mm along the length, 20 mm tall)
     for s in ("l", "r"):
         b = _sub(wb, "body", name=f"pad_{s}", mocap="true", pos="0 0 0.5")
         _sub(b, "geom", name=f"pad_{s}", type="box", size="0.005 0.0025 0.010", friction=f"{mu:g} 0.005 0.0001",
-             solref="0.004 1", solimp="0.95 0.99 0.0005")
+             solref=f"{float(tc) if tc else 0.004:g} 1", solimp="0.95 0.99 0.0005")
     return mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
 
 
 def _setup(mat: BallMaterial, n, timestep, video=False):
     key = (tuple(n), timestep, video)
     if key not in _CACHE:
-        lat = BallLattice(n, REAL_DIMS)
+        # n: (nx, ny, nz) uniform grid, or ("g", fine_mm, coarse_mm, band_mm, nz) locally refined
+        # or ("nigiri", fine_mm, coarse_mm, band_mm, exp, collide) shaped, middle band refined
+        lat = (BallLattice(grade=n[1:]) if n[0] == "g" else BallLattice(grade=n) if n[0] == "nigiri"
+               else BallLattice(n, REAL_DIMS))
         m = build(lat, timestep, video=video)
         _CACHE[key] = (lat, m, BallState(m, lat))
     lat, m, bs = _CACHE[key]
@@ -126,10 +131,13 @@ def _force(m, d, gid, others):
 
 
 def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fps=60, d_max=D_MAX,
-              on_frame=None):
+              on_frame=None, free_s=0.0):
     """returns dict(delta_mm, force_N (loading), set_mm, pieces, broken, ok).
     on_frame(phase, delta_mm or None, force_N, m, d, bonds) is called after every frame (for videos);
-    phase is "settle", "load" or "unload"; delta is None until the disk first carries the load"""
+    phase is "settle", "load" or "unload"; delta is None until the disk first carries the load.
+    free_s > 0 (videos, 2026-12-10): after the unload the disk goes up 4 mm more and the sushi is left
+    alone for free_s s, phase "free" with delta = how much lower its top is than before the press, and
+    free_set_mm = that at the end (does it keep springing back once nothing touches it?)"""
     lat, m, d, bs, bonds = _setup(mat, n, timestep, video=on_frame is not None)
     cb = on_frame or (lambda *a: None)
     nsub = int(round(1 / fps / timestep))
@@ -147,14 +155,22 @@ def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fp
         return float(np.mean(fs)) if fs else 0.0
 
     def bad():
-        return not np.isfinite(d.qpos).all() or np.abs(bs.V(d)).max() > 2.0
+        if np.isfinite(d.qpos).all() and np.abs(bs.V(d)).max() <= 2.0:
+            return False
+        V = np.nan_to_num(np.abs(bs.V(d)), nan=1e9).max(1)
+        a = int(np.argmax(V))
+        print(f"BLOWUP t={d.time:.4f} s, ball {a} at {np.round(1000 * lat.pos[a], 2)} mm (rest, block frame), "
+              f"|v| {V[a]:.3g} m/s, min bond L/L0 at the last force call {getattr(bonds, 'min_ratio', float('nan')):.3f}",
+              flush=True)
+        return True
 
     for _ in range(int(0.2 * fps)):                      # settle on the floor
         f = advance()
         if bad():
             return dict(ok=False)
         cb("settle", None, f, m, d, bonds)
-    top = float(bs.P(d)[:, 2].max() + lat.r)
+    top = float((bs.P(d)[:, 2] + lat.radii).max())
+    top0 = top
     z = top + 0.001
     z0, dl, fl = None, [], []
     t_lim = int((d_max / speed + 4.0) * fps)
@@ -188,8 +204,19 @@ def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fp
         if f < DISK_W:
             set_mm = 1000 * (z0 - z)
             break
+    free_set_mm = None
+    if free_s > 0 and set_mm is not None:
+        for k in range(int((1.0 + free_s) * fps)):
+            if k < fps:
+                z += 0.004 / fps
+                d.mocap_pos[disk] = (0, 0, z + 0.003)
+            f = advance()
+            if bad():
+                return dict(ok=False)
+            free_set_mm = 1000 * (top0 - float((bs.P(d)[:, 2] + lat.radii).max()))
+            cb("free", free_set_mm, f, m, d, bonds)
     return dict(ok=True, delta_mm=1000 * np.array(dl), force_N=np.array(fl), set_mm=set_mm,
-                pieces=bonds.pieces(), broken=bonds.n_broken)
+                free_set_mm=free_set_mm, pieces=bonds.pieces(), broken=bonds.n_broken)
 
 
 def run_width(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fps=60, c_max=0.010):
@@ -333,6 +360,11 @@ def main():
     ap.add_argument("--fit", type=int, default=0, help="random-search samples (round 2 adds half as many)")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--n", type=int, nargs=3, default=[6, 3, 3])
+    ap.add_argument("--grade", type=float, nargs=4, default=None, metavar=("FINE_MM", "COARSE_MM", "BAND_MM", "NZ"),
+                    help="locally refined lattice instead of --n (omakase.balls.BallLattice grade)")
+    ap.add_argument("--nigiri", type=float, nargs="+", default=None,
+                    help="FINE_MM COARSE_MM BAND_MM EXP COLLIDE [CORE]: nigiri-shaped lattice, small balls only in the "
+                         "middle band; COLLIDE 1 = unbonded balls collide; CORE e.g. 0.3 = hard core at 0.3 x rest length")
     ap.add_argument("--timestep", type=float, default=1 / 4800)
     ap.add_argument("--speed", type=float, default=0.002, help="m/s; the model is rate independent (real ~0.8 mm/s)")
     ap.add_argument("--mat", default=None, help="json with BallMaterial fields (e.g. press_fit.json)")
@@ -340,6 +372,10 @@ def main():
     ap.add_argument("--width-test", action="store_true")
     ap.add_argument("--out", default="results_balls")
     args = ap.parse_args()
+    if args.grade:
+        args.n = ["g", *args.grade[:3], int(args.grade[3])]
+    if args.nigiri:
+        args.n = ["nigiri", *args.nigiri[:4], int(args.nigiri[4]), *args.nigiri[5:]]
     out = ROOT / args.out; out.mkdir(parents=True, exist_ok=True)
     real = load_real()
     print(f"real: set {real['set_mm']:.2f} mm (trials {real['sets']}), F at 2/5/10/13 mm = "
@@ -389,7 +425,7 @@ def main():
         (out / "press_curve.json").write_text(json.dumps(curve), encoding="utf-8")
         try:
             plot(res, real, out / "press_fit.png",
-                 f"ball sushi {args.n[0]}x{args.n[1]}x{args.n[2]}  E={mat.E:.3g} sy=({mat.sy0:.3g}, {mat.sy1:.3g}, {mat.sy2:.3g}) "
+                 f"ball sushi {str(args.n[0]) + ' ' + str(args.n[1:]) if isinstance(args.n[0], str) else f'{args.n[0]}x{args.n[1]}x{args.n[2]}'}  E={mat.E:.3g} sy=({mat.sy0:.3g}, {mat.sy1:.3g}, {mat.sy2:.3g}) "
                  f"st={mat.st:.3g} Pa  loss={L:.2f}", width)
             print("wrote", out / "press_fit.png")
         except ImportError as e:

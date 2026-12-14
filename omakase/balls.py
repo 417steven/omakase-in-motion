@@ -43,163 +43,41 @@ from dataclasses import asdict, dataclass, replace
 import mujoco
 import numpy as np
 
-# team press test, 2026-12-07 (force-deformation.csv); one specimen, three loadings
-REAL_DIMS = (0.0517, 0.025, 0.024)     # m: length, width, height
-REAL_MASS = 0.0172                     # kg
+from .ball_lattice import REAL_DIMS, REAL_MASS  # noqa: E402  (press test 2026-12-07)
 CRUSH_SET = 0.003                      # m, default permanent width loss that counts as crushed (GUESS)
 SET_LEVELS_MM = (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)   # first time each set level is passed is logged,
                                                       # so the crushed rule can be changed afterwards
 PARK = (-0.30, -0.60, 0.05)            # m, where the lattice sits in the model before reset places it
 
 
-@dataclass
-class BallMaterial:
-    """Macroscopic bond material, Pa (see module doc). Defaults are replaced by the press-test fit."""
-    E: float = 8.0e4          # elastic (unloading) modulus
-    sy0: float = 100.0        # compressive yield at zero compaction
-    sy1: float = 4.0e3        # hardening, linear in the bond's plastic compaction
-    sy2: float = 8.0e3        # hardening, quadratic
-    st: float = 3.0e3         # tensile strength: a bond breaks above this
-    w_face: float = 0.5       # face-diagonal bonds relative to axial
-    w_body: float = 0.25      # body-diagonal bonds
-    zeta: float = 0.3         # bond damping ratio (numerical, not a material property)
-
-    def scaled(self, k=1.0, y=1.0, t=1.0):
-        """per-episode variation: stiffness x k, yield x y, tensile strength x t"""
-        return replace(self, E=self.E * k, sy0=self.sy0 * y, sy1=self.sy1 * y, sy2=self.sy2 * y, st=self.st * t)
-
-
-class BallLattice:
-    """Ball positions (sushi frame: x length, y width, z up, origin at the block centre) and bonds."""
-
-    def __init__(self, n=(6, 3, 3), dims=REAL_DIMS):
-        self.n, self.dims = tuple(int(v) for v in n), tuple(float(v) for v in dims)
-        nx, ny, nz = self.n
-        self.d = np.array([dims[0] / nx, dims[1] / ny, dims[2] / nz])      # grid spacing per axis
-        self.r = 0.5 * float(self.d.min())                                  # ball radius
-        self.s = float(self.d.mean())                                       # mean spacing (bond scaling)
-        idx = np.array([(i, j, k) for i in range(nx) for j in range(ny) for k in range(nz)])
-        self.idx = idx
-        self.pos = (idx - (np.array(self.n) - 1) / 2.0) * self.d            # (N, 3)
-        self.N = len(idx)
-        lookup = {tuple(v): a for a, v in enumerate(idx)}
-        pairs, kinds = [], []
-        for a, (i, j, k) in enumerate(idx):
-            for di in (-1, 0, 1):
-                for dj in (-1, 0, 1):
-                    for dk in (-1, 0, 1):
-                        b = lookup.get((i + di, j + dj, k + dk))
-                        if b is None or b <= a:
-                            continue
-                        pairs.append((a, b)); kinds.append(abs(di) + abs(dj) + abs(dk) - 1)
-        self.bonds = np.array(pairs)                                        # (B, 2)
-        self.kind = np.array(kinds)                                         # 0 axial, 1 face, 2 body
-        self.L0 = np.linalg.norm(self.pos[self.bonds[:, 1]] - self.pos[self.bonds[:, 0]], axis=1)
-        # width rows: chains of axial bonds along y, one per (x, z) column of the grid
-        dvec = idx[self.bonds[:, 1]] - idx[self.bonds[:, 0]]
-        self.ybond = (self.kind == 0) & (dvec[:, 1] != 0)
-        self.xbond = (self.kind == 0) & (dvec[:, 0] != 0)
-        row_of = {}
-        for b in np.flatnonzero(self.ybond):
-            i, _, k = idx[self.bonds[b, 0]]
-            row_of.setdefault((i, k), []).append(b)
-        self.rows = [np.array(v) for v in row_of.values()]
-        # the two end balls of each width row (j = 0 and j = ny - 1)
-        self.row_ends = np.array([(lookup[(i, 0, k)], lookup[(i, ny - 1, k)]) for (i, k) in row_of])
-        self.rest_span = (ny - 1) * self.d[1]                               # centre-to-centre, end balls
-
-    def world(self, centre, yaw):
-        c, s = math.cos(yaw), math.sin(yaw)
-        R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
-        return np.asarray(centre) + self.pos @ R.T
-
-
-class BondModel:
-    """Bond forces, plastic compaction and tensile breaking. Vectorised over bonds; call
-    forces(P, V) once per physics step with ball positions / velocities (N x 3, world)."""
-
-    def __init__(self, lat: BallLattice, mat: BallMaterial, ball_mass: float):
-        self.lat = lat
-        self.i, self.j = lat.bonds[:, 0], lat.bonds[:, 1]
-        B, N = len(lat.bonds), lat.N
-        self.inc = np.zeros((N, B))                     # F = inc @ (f * u)
-        self.inc[self.i, np.arange(B)] = 1.0
-        self.inc[self.j, np.arange(B)] = -1.0
-        self.set_material(mat, ball_mass)
-        self.reset()
-
-    def set_material(self, mat: BallMaterial, ball_mass: float):
-        self.mat = mat
-        s = self.lat.s
-        w = np.array([1.0, mat.w_face, mat.w_body])[self.lat.kind]
-        self.k = mat.E * s * w
-        self.fy = (mat.sy0 * s * s * w, mat.sy1 * s * s * w, mat.sy2 * s * s * w)
-        self.ft = mat.st * s * s * w
-        self.c = 2.0 * mat.zeta * np.sqrt(self.k * ball_mass / 2.0)
-
-    def reset(self):
-        self.Lp = self.lat.L0.copy()                    # plastic rest length
-        self.alive = np.ones(len(self.Lp), bool)
-        self.n_broken = 0
-        self.changed = False
-
-    def forces(self, P, V):
-        dv = P[self.j] - P[self.i]
-        L = np.sqrt((dv * dv).sum(1)) + 1e-9
-        u = dv / L[:, None]
-        ep = 1.0 - self.Lp / self.lat.L0                # plastic compaction (0 = none)
-        fy = self.fy[0] + self.fy[1] * ep + self.fy[2] * ep * ep
-        f = self.k * (L - self.Lp)                      # > 0 tension, < 0 compression
-        yl = f < -fy
-        if yl.any():                                    # compressive yield: compaction is permanent
-            self.Lp[yl] = L[yl] + fy[yl] / self.k[yl]
-            f[yl] = -fy[yl]
-        br = self.alive & (f > self.ft)
-        if br.any():                                    # tensile break
-            self.alive[br] = False
-            self.n_broken += int(br.sum())
-            self.changed = True
-        f = (f + self.c * ((V[self.j] - V[self.i]) * u).sum(1)) * self.alive
-        return self.inc @ (f[:, None] * u)
-
-    # ---------------------------------------------------------------- measures
-    def width_set(self):
-        """largest permanent width loss over the width rows, m (rows with a broken bond are skipped)"""
-        lat, worst = self.lat, 0.0
-        for row in lat.rows:
-            if self.alive[row].all():
-                worst = max(worst, float(lat.L0[row].sum() - self.Lp[row].sum()))
-        return worst
-
-    def pieces(self):
-        """number of connected pieces through intact bonds"""
-        N = self.lat.N
-        parent = list(range(N))
-
-        def find(a):
-            while parent[a] != a:
-                parent[a] = parent[parent[a]]
-                a = parent[a]
-            return a
-        for a, b in self.lat.bonds[self.alive]:
-            ra, rb = find(int(a)), find(int(b))
-            if ra != rb:
-                parent[ra] = rb
-        return len({find(a) for a in range(N)})
+from .ball_lattice import BallLattice, BallMaterial, BondModel, graded_cells  # noqa: E402,F401
 
 
 # ------------------------------------------------------------------------------- MJCF
 def ball_bodies_xml(parent, lat: BallLattice, sub, fmt, mass=REAL_MASS, friction=0.55, contact_timeconst=0.004,
-                    park=PARK, rgba="0.97 0.97 0.93 1"):
+                    park=PARK, rgba="0.97 0.97 0.93 1", root=None):
     """Add the balls under `parent` (worldbody). Body pos = park + lattice offset; the env moves
-    them with their slide joints. contype 2 / conaffinity 1: balls touch everything except balls."""
-    m_ball = mass / lat.N
+    them with their slide joints. contype 2 / conaffinity 1: balls touch everything except balls.
+    lat.collide (nigiri lattice, 2026-12-09): conaffinity 3, so balls also touch balls, except the
+    pairs joined by a bond (<exclude> in a <contact> section under `root`, the <mujoco> element):
+    neighbours keep the bond law, and balls further apart can no longer slide into each other."""
+    import os
+    if os.environ.get("PRESS_CONTACT_TC"):        # contact-stiffness probe (2026-12-10); unset = unchanged
+        contact_timeconst = float(os.environ["PRESS_CONTACT_TC"])
+    if lat.collide and root is None:
+        raise ValueError("lat.collide needs root (the <mujoco> element) for the bonded-pair excludes")
+    aff = "3" if lat.collide else "1"
+    if lat.collide:
+        ex = sub(root, "contact")
+        for a, b in lat.bonds:
+            sub(ex, "exclude", body1=f"ball{a}", body2=f"ball{b}")
     for a, p in enumerate(lat.pos):
+        m_ball, rad = mass * lat.mfrac[a], lat.radii[a]
         b = sub(parent, "body", name=f"ball{a}", pos=fmt(*(np.asarray(park) + p)))
         for ax, axis in zip("xyz", ("1 0 0", "0 1 0", "0 0 1")):
             sub(b, "joint", name=f"ball{a}_{ax}", type="slide", axis=axis, damping="0")
-        sub(b, "geom", name=f"ballg{a}", type="sphere", size=fmt(lat.r), mass=f"{m_ball:.6g}",
-            friction=f"{friction:g} 0.005 0.0001", condim="3", contype="2", conaffinity="1",
+        sub(b, "geom", name=f"ballg{a}", type="sphere", size=fmt(rad), mass=f"{m_ball:.6g}",
+            friction=f"{friction:g} 0.005 0.0001", condim="3", contype="2", conaffinity=aff,
             solref=f"{contact_timeconst:g} 1", solimp="0.95 0.99 0.0005", rgba=rgba)
 
 
@@ -229,7 +107,7 @@ class BallState:
         d.qfrc_applied[self.dadr] = F
 
     def set_mass(self, m, total):
-        m.body_mass[self.body] = total / self.lat.N
+        m.body_mass[self.body] = total * self.lat.mfrac
 
     def set_friction(self, m, mu):
         m.geom_friction[self.geom, 0] = mu
@@ -253,13 +131,14 @@ class BallSushiEnv(FragileSushiEnv):
 
     def __init__(self, pad="spring", mat: BallMaterial | None = None, n=(6, 3, 3), dims=REAL_DIMS,
                  timestep=1 / 4800, crush_set=CRUSH_SET, render=False, cameras=("front", "wrist"),
-                 grip_kp=4000.0, grip_force=20.0, vary=0.10):
+                 grip_kp=4000.0, grip_force=20.0, vary=0.10, grade=None):
         scene = SceneCfg(timestep=timestep, sushi_model="balls", ball_n=tuple(n), ball_dims=tuple(dims), pad=pad,
+                         ball_grade=None if grade is None else tuple(grade),
                          grip_kp=grip_kp, grip_kv=2 * 0.8 * math.sqrt(grip_kp * 0.014), grip_force=grip_force)
         SushiEnv.__init__(self, scene, render=render, cameras=cameras)
         m = self.model
         self.pad_kind = scene.pad
-        self.lat = BallLattice(n, dims)
+        self.lat = BallLattice(n, dims, grade)
         self.bs = BallState(m, self.lat)
         self.sushi_geoms = self.bs.geom_set
         self.g_pl, self.g_pr = m.geom("pad_left").id, m.geom("pad_right").id
@@ -303,12 +182,14 @@ class BallSushiEnv(FragileSushiEnv):
         used only x-y, which read a sushi lying on its side (rows vertical) as ~16 mm compressed"""
         P = self.bs.P(self.data)
         e = self.lat.row_ends
-        span = np.linalg.norm(P[e[:, 1]] - P[e[:, 0]], axis=1).min()
-        return float(span + 2 * self.lat.r)
+        span = np.linalg.norm(P[e[:, 1]] - P[e[:, 0]], axis=1) + self.lat.row_r
+        # rest width minus the most squeezed row (rows differ at rest on the nigiri lattice; on the box
+        # lattice row_rest == width0 for every row, so this is span.min() as before)
+        return float(self.lat.width0 - (self.lat.row_rest - span).max())
 
     @property
     def sushi_comp(self):
-        return max(0.0, self.lat.dims[1] - self.sushi_width_now())
+        return max(0.0, self.lat.width0 - self.sushi_width_now())
 
     def pad_forces(self):
         m, d = self.model, self.data

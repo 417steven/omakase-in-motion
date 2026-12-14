@@ -63,6 +63,7 @@ class SceneCfg:
     # sushi_model "balls" (omakase/balls.py): lattice of balls with elastoplastic bonds
     ball_n: tuple = (6, 3, 3)
     ball_dims: tuple = (0.0517, 0.025, 0.024)   # m, measured sushi (press test 2026-12-07)
+    ball_grade: tuple | None = None             # (fine_mm, coarse_mm, band_mm, nz): locally refined lattice
 
 
 # --------------------------------------------------------------------------- robot
@@ -243,8 +244,8 @@ def build_xml(cfg: SceneCfg | None = None) -> str:
         for gname in ("rice", "neta"):
             _sub(s, "geom", name=gname, type="box", size="0.001 0.001 0.001", rgba="0 0 0 0", mass="1e-5",
                  contype="0", conaffinity="0")
-        ball_bodies_xml(wb, BallLattice(cfg.ball_n, cfg.ball_dims), _sub, _fmt,
-                        contact_timeconst=cfg.contact_timeconst)
+        ball_bodies_xml(wb, BallLattice(cfg.ball_n, cfg.ball_dims, cfg.ball_grade), _sub, _fmt,
+                        contact_timeconst=cfg.contact_timeconst, root=root)
     else:
         _sub(s, "geom", name="rice", type="box", size="0.024 0.011 0.008", pos="0 0 0", rgba="0.97 0.97 0.93 1",
              mass="0.02", friction="1.0 0.01 0.001", condim="4", solref="0.006 1", solimp="0.9 0.98 0.002")
