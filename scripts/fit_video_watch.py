@@ -33,14 +33,14 @@ def round_over(fit: Path, r: int, rounds: int, log: Path) -> bool:
     return log.exists() and "all rounds done" in log.read_text(encoding="utf-8", errors="replace")
 
 
-def render_cmd(pf, snap, out):
+def render_cmd(pf, snap, out, test="disk"):
     env = dict(os.environ)
     if pf.get("contact_tc"):
         env["PRESS_CONTACT_TC"] = repr(float(pf["contact_tc"]))
     cmd = [sys.executable, "-u", str(ROOT / "scripts" / "press_video.py"), "render",
            "--nigiri", *[f"{x:g}" for x in pf["lattice"]["nigiri"]],
            "--timestep", repr(pf["timestep"]), "--speed", repr(pf["speed"]),
-           "--mat", str(snap), "--out", str(out)]
+           "--mat", str(snap), "--out", str(out), "--test", test]
     return cmd, env
 
 
@@ -65,7 +65,7 @@ def past(fit: Path, only=None):
         b = dict(b, score=score(b))
         pf = dict(material=b["material"], lattice=dict(nigiri=b.get("nigiri") or cfg["nigiri"]),
                   timestep=b["timestep"], speed=b["speed"], contact_tc=b.get("contact_tc") or cfg.get("contact_tc"),
-                  best=b)
+                  best=b, tests=b.get("tests") or cfg.get("tests"))
         snap = vids / f"round{r}_best.json"
         snap.write_text(json.dumps(pf), encoding="utf-8")
         out = vids / f"round{r}_{b['job']}" / "press_video"
@@ -76,8 +76,9 @@ def past(fit: Path, only=None):
             print(f"{time.ctime()} {fit.name} round {r}: same best as round {seen[b['job']]}, no new video", flush=True)
             continue
         seen[b["job"]] = r
-        cmd, env = render_cmd(pf, snap, out)
-        procs.append((r, time.time(), subprocess.Popen(cmd, env=env, cwd=ROOT)))
+        for t in pf.get("tests") or cfg.get("tests") or ["disk"]:      # joint fit (2026-12-15): a video per test
+            cmd, env = render_cmd(pf, snap, out if t == "disk" else out.with_name(f"press_video_{t}"), t)
+            procs.append((r, time.time(), subprocess.Popen(cmd, env=env, cwd=ROOT)))
     for r, t0, p in procs:
         p.wait()
         print(f"{time.ctime()} {fit.name} round {r}: render exit {p.returncode} {time.time() - t0:.0f} s", flush=True)
@@ -114,10 +115,11 @@ def main():
             (vids / f"round{r}_same_as_round{prev[1]}.txt").write_text(b["job"], encoding="utf-8")
             print(f"{time.ctime()} round {r}: same best as round {prev[1]}, no new video", flush=True)
             continue
-        cmd, env = render_cmd(pf, snap, out)
-        t0 = time.time()
-        p = subprocess.run(cmd, env=env, cwd=ROOT)
-        print(f"{time.ctime()} round {r}: render exit {p.returncode} {time.time() - t0:.0f} s", flush=True)
+        for t in pf.get("tests") or ["disk"]:                     # joint fit (2026-12-15): a video per test
+            cmd, env = render_cmd(pf, snap, out if t == "disk" else out.with_name(f"press_video_{t}"), t)
+            t0 = time.time()
+            p = subprocess.run(cmd, env=env, cwd=ROOT)
+            print(f"{time.ctime()} round {r} {t}: render exit {p.returncode} {time.time() - t0:.0f} s", flush=True)
         prev = (b["job"], r)
     print(f"{time.ctime()} all videos done", flush=True)
 

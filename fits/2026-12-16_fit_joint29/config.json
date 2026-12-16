@@ -1,0 +1,73 @@
+{
+ "mode": "coord",
+ "out": "results_balls/fit_joint29",
+ "nigiri": [
+  2.5,
+  4.0,
+  20.0,
+  -3.0,
+  1.0,
+  0.0,
+  1.2,
+  0.0,
+  3.0,
+  3.0,
+  3.5,
+  3.75
+ ],
+ "mat": "results_balls/fit_loafD_c/press_fit.json",
+ "timestep": 3.223454519070822e-05,
+ "speed": 0.002,
+ "rounds": 3,
+ "per_round": 96,
+ "seed": 0,
+ "stale": 1800,
+ "procs": 1,
+ "tensile": false,
+ "hardening": false,
+ "min_done": 0.9,
+ "lag": 1800.0,
+ "contact_tc": 0.0005,
+ "stop_after": 0,
+ "tests": [
+  "disk",
+  "tool29"
+ ],
+ "around": [
+  "results_balls/fit_joint/results/r3_008.json"
+ ],
+ "base": {
+  "E": 168167.73862589765,
+  "sy0": 143.09202531162515,
+  "sy1": 12140.44109685498,
+  "sy2": 3555.970376120369,
+  "st": 1000000000000.0,
+  "syt": 1000000000000.0,
+  "rt": 0.0,
+  "w_face": 0.5,
+  "w_body": 0.25,
+  "zeta": 0.3
+ },
+ "factors": {
+  "e": [
+   0.25,
+   4.0
+  ],
+  "s": [
+   0.2,
+   5.0
+  ],
+  "a0": [
+   0.2,
+   5.0
+  ],
+  "a1": [
+   0.2,
+   5.0
+  ],
+  "a2": [
+   0.2,
+   5.0
+  ]
+ }
+}

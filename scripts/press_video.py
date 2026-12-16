@@ -61,7 +61,7 @@ def render(a):
             return
         if st["r"] is None:
             st["r"] = mujoco.Renderer(m, H, W)
-            st["geom"] = np.asarray(pb._CACHE[(a.key, a.timestep, True)][2].geom)   # (lat, m, BallState)
+            st["geom"] = np.asarray(next(v for k, v in pb._CACHE.items() if k[2] is True)[2].geom)   # (lat, m, BallState)
         # colour each ball by the largest permanent shortening among its bonds
         lat = bonds.lat
         eps = np.where(bonds.alive, (lat.L0 - bonds.Lp) / lat.L0, 0.0).clip(0)
@@ -71,16 +71,18 @@ def render(a):
         st["r"].update_scene(d, cam)
         wr.append_data(st["r"].render())
 
-    res = pb.run_press(mat, a.key, a.timestep, a.speed, fps=fps, on_frame=on_frame, free_s=a.free)
+    res = pb.run_press(mat, a.key, a.timestep, a.speed, fps=fps, on_frame=on_frame, free_s=a.free,
+                       test=a.test)
     wr.close()
     if not res.get("ok"):
         raise SystemExit("press run blew up (try a smaller --timestep)")
-    real = pb.load_real()
-    meta = dict(n=a.n, grade=a.grade, nigiri=a.nigiri, balls=int(bonds_n_balls(a)), timestep=a.timestep, speed=a.speed, every=a.every, fps=fps, mat=a.mat,
+    real = pb.load_real(test=a.test)
+    meta = dict(n=a.n, grade=a.grade, nigiri=a.nigiri, balls=int(len(st['geom'])) if st.get('geom') is not None else int(bonds_n_balls(a)), timestep=a.timestep, speed=a.speed, every=a.every, fps=fps, mat=a.mat,
+                test=a.test, tool_label=pb.TESTS[a.test]["label"], d_max_mm=1000 * pb.TESTS[a.test]["d_max"],
                 set_mm=res["set_mm"], free_set_mm=res.get("free_set_mm"), broken=int(res["broken"]),
                 pieces=int(res["pieces"]),
                 F13=float(np.interp(13, res["delta_mm"], res["force_N"])),
-                real=dict(grid_mm=pb.GRID.tolist(), F_mean=real["F"].tolist(), set_mm=real["set_mm"],
+                real=dict(grid_mm=real["grid"].tolist(), F_mean=real["F"].tolist(), set_mm=real["set_mm"],
                           raw={tr: dict(d=dd.tolist(), F=ff.tolist()) for tr, (dd, ff) in real["raw"].items()}),
                 frames=log)
     Path(str(out) + "_sim.json").write_text(json.dumps(meta), encoding="utf-8")
@@ -118,8 +120,8 @@ class Curve:
         self.set_line = ax.axvline(-1, color=SERIES[0], ls="--", lw=1)
         self.set_txt = ax.text(0, 12.6, "", color=SERIES[0], fontsize=8.5, va="top")
         self.status = ax.text(0.02, 0.97, "", transform=ax.transAxes, fontsize=10, va="top", color=INK)
-        ax.set_xlim(0, 14); ax.set_ylim(0, 14)
-        ax.set_xlabel("壓縮量（mm，從只放圓盤時算起）"); ax.set_ylabel("總力（N）")
+        ax.set_xlim(0, max(14, real.get("xmax", 14))); ax.set_ylim(0, 14)
+        ax.set_xlabel(f"壓縮量（mm，從只放{real.get('tool', '圓盤')}時算起）"); ax.set_ylabel("總力（N）")
         ax.set_title(title, loc="left", fontsize=11, color=INK)
         ax.legend(frameon=False, fontsize=8.5, loc="lower right")
         self.fig.tight_layout()
@@ -136,8 +138,8 @@ class Curve:
         self.unload.set_data(self.ud, self.uf)
         if delta is not None:
             self.dot.set_data([delta], [f])
-        word = {"settle": "放上去，等它靜止", "load": "往下壓", "unload": "放開（圓盤往上收）",
-                "free": "圓盤完全移開，看它還會不會彈回", "end": "結束"}[phase]
+        word = {"settle": "放上去，等它靜止", "load": "往下壓", "unload": "放開（壓頭往上收）",
+                "free": "壓頭完全移開，看它還會不會彈回", "end": "結束"}[phase]
         d_txt = "—" if delta is None else f"{delta:.1f} mm"
         if phase == "free" or (phase == "end" and free_mm is not None):
             self.status.set_text(f"{word}\n壽司比壓之前矮 {delta:.1f} mm")
@@ -160,7 +162,7 @@ def compose(a):
     n, ts, speed = meta["n"], meta["timestep"], meta["speed"]
     nb = meta.get("balls") or n[0] * n[1] * n[2]
     grade = meta.get("grade")
-    curve = Curve(meta["real"], a.label or f"{nb} 顆小球壽司 vs 實測壓縮曲線")
+    curve = Curve(dict(meta["real"], xmax=meta.get("d_max_mm", 13) + 1, tool=meta.get("tool_label", "8.7 g 圓盤")), a.label or f"{nb} 顆小球壽司 vs 實測壓縮曲線")
     font, fsmall = _font(20), _font(15)
 
     def left_with_text(rgb):
@@ -177,9 +179,9 @@ def compose(a):
         shape = (f"握壽司外形，中段 {band:.0f} mm 用 {ng[0]:g} mm 小球{'、球間碰撞' if ng[4] else ''}" if ng else
                  f"局部加密 {grade[0]:g}–{grade[1]:g} mm" if grade else f"{n[0]}×{n[1]}×{n[2]}")
         dr.text((12, 8), f"{nb} 顆小球（{shape}），步長 1/{round(1 / ts)} 秒", font=font, fill=(20, 20, 20))
-        dr.text((12, 36), a.note or f"壓速 {1000 * speed:g} mm/s（實測約 0.8 mm/s；模型跟速度無關）", font=fsmall,
+        dr.text((12, 36), a.note or f"壓速 {1000 * speed:g} mm/s（實測約 {'1.2' if str(meta.get('test', '')).startswith('tool') else '0.8'} mm/s；模型跟速度無關）", font=fsmall,
                 fill=(70, 70, 70))
-        dr.text((12, H - 28), "顏色：越橘 = 永久壓扁越多　藍色板 = 8.7 g 圓盤", font=fsmall, fill=(70, 70, 70))
+        dr.text((12, H - 28), f"顏色：越橘 = 永久壓扁越多　藍色板 = {meta.get('tool_label', '8.7 g 圓盤')}", font=fsmall, fill=(70, 70, 70))
         return np.asarray(im)
 
     cap = cv2.VideoCapture(a.out + "_sim.mp4")
@@ -224,6 +226,7 @@ def main():
     ap.add_argument("--label", default=None, help="compose: title over the curve (default: N balls vs the real test)")
     ap.add_argument("--note", default=None, help="compose: second line over the sushi (default: the press speed)")
     ap.add_argument("--every", type=int, default=2, help="keep every k-th 60 fps frame (2 = real time at 30 fps)")
+    ap.add_argument("--test", default="disk", choices=tuple(["disk", "tool", "tool29"]), help="render: which press test (press_balls.TESTS)")
     ap.add_argument("--azimuth", type=float, default=65)
     ap.add_argument("--elevation", type=float, default=-14)
     a = ap.parse_args()

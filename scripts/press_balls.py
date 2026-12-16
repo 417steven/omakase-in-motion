@@ -36,25 +36,50 @@ DISK_W = 0.0853            # N, disk weight (baseline: deformation 0 = disk only
 GRID = np.arange(1.5, 13.01, 0.5)   # mm, the shared range of the three trials
 D_MAX = 13.2e-3            # m, the trials went to 13.05-13.26 mm
 
+# The two press tests (2026-12-15). "disk": the 8.7 g disk wider than the sushi (2026-12-07), so the
+# pressed area grows as it flattens. "tool": a 3.6 g pad the size of the Cello finger's gripping face
+# (25 mm across the sushi x 31.5 mm along it, centred), so the rice at both ends escapes past it and the
+# area stays the same. Its trials went to 14.7 / 18.0 / 15.2 mm, so the set target is taken from trials
+# 1 and 3 (peaks 14.74 / 15.16 mm) as the press depth minus their mean spring-back.
+TESTS = dict(
+    disk=dict(csv=CSV, half=(0.04, 0.022), weight=DISK_W, grid=GRID, d_max=D_MAX, set_peaks=None,
+              label="8.7 g 圓盤"),
+    tool=dict(csv=ROOT / "measurements" / "press_test_cello_pad.csv", half=(0.01575, 0.0125), weight=0.0353,
+              grid=np.arange(1.5, 14.51, 0.5), d_max=14.95e-3, set_peaks=(14.0, 16.0),
+              label="25×31.5 mm 夾爪面壓頭"),
+)
+# 2026-12-16: the pad-test sushi stood 27.0-29.9 mm (mean 28.8) on the video, the disk-test one 23.3-26.1
+# (mean 24.3, the model's 24 mm), measured the same way. fit_joint (24 mm block in both tests) matched the pad
+# curve to ~10.5 mm and then jammed with ~13.5 mm left under the pad. "tool29": the same pad test on a 29 mm
+# tall block (length, width and density unchanged, so 29/24 of the mass)
+TESTS["tool29"] = dict(TESTS["tool"], height=0.029, label="25×31.5 mm 夾爪面壓頭（壽司高 29 mm）")
+
 
 # ----------------------------------------------------------------------------- real data
-def load_real(path=CSV):
-    """mean loading curve on GRID (equal weight per trial, repeated readings grouped) and the
-    mean permanent set after release"""
-    rows = list(csv.DictReader(open(path, encoding="utf-8")))
-    curves, sets, raw = [], [], {}
+def load_real(path=None, test="disk"):
+    """mean loading curve on the test's grid (equal weight per trial, repeated readings grouped) and the
+    mean permanent set after release (tool: press depth - mean spring-back of the trials that peaked in
+    set_peaks)"""
+    spec = TESTS[test]
+    rows = list(csv.DictReader(open(path or spec["csv"], encoding="utf-8")))
+    curves, sets, back, raw = [], [], [], {}
     for tr in sorted({r["trial"] for r in rows}):
         rs = [r for r in rows if r["trial"] == tr]
-        load = [r for r in rs if r["phase"] == "loading" and r["applied_force_N"] and "disk_tilt" not in r["deformation_quality"]]
+        load = [r for r in rs if r["phase"] == "loading" and r["applied_force_N"]
+                and "tilt" not in r["deformation_quality"] and "interpolated" not in r["deformation_quality"]]
         dd = np.array([float(r["deformation_mm"]) for r in load]); ff = np.array([float(r["applied_force_N"]) for r in load])
         raw[tr] = (dd, ff)
         u = np.unique(dd)
         med = np.array([np.median(ff[dd == x]) for x in u])
-        curves.append(np.interp(GRID, u, med))
+        curves.append(np.interp(spec["grid"], u, med))
         after = [float(r["deformation_mm"]) for r in rs if r["phase"] == "after_release"]
         if after:
             sets.append(after[-1])
-    return dict(F=np.mean(curves, 0), F_trials=np.array(curves), set_mm=float(np.mean(sets)), sets=sets, raw=raw)
+            if spec["set_peaks"] and spec["set_peaks"][0] <= dd.max() <= spec["set_peaks"][1]:
+                back.append(dd.max() - after[-1])
+    set_mm = 1000 * spec["d_max"] - float(np.mean(back)) if spec["set_peaks"] else float(np.mean(sets))
+    return dict(F=np.mean(curves, 0), F_trials=np.array(curves), set_mm=set_mm, sets=sets, raw=raw, grid=spec["grid"],
+                test=test)
 
 
 def first_cross(x, y, level):
@@ -73,8 +98,9 @@ def first_cross(x, y, level):
 _CACHE = {}
 
 
-def build(lat: BallLattice, timestep, mu=0.55, disk_mu=0.9, video=False):
-    """video=True only adds looks (lights, colours, a bigger offscreen buffer); the physics is the same"""
+def build(lat: BallLattice, timestep, mu=0.55, disk_mu=0.9, video=False, half=TESTS["disk"]["half"]):
+    """video=True only adds looks (lights, colours, a bigger offscreen buffer); the physics is the same.
+    half: the pressing box's half size along the sushi length and width, m (TESTS[...]["half"])"""
     root = ET.Element("mujoco", model="press_balls")
     _sub(root, "option", timestep=timestep, integrator="implicitfast", cone="elliptic", impratio="10")
     look = {}
@@ -92,7 +118,7 @@ def build(lat: BallLattice, timestep, mu=0.55, disk_mu=0.9, video=False):
          **look.get("floor", {}), **hard)
     ball_bodies_xml(wb, lat, _sub, _fmt, friction=mu, park=(0, 0, 0.1), root=root)
     b = _sub(wb, "body", name="disk", mocap="true", pos="0 0 0.2")
-    _sub(b, "geom", name="disk", type="box", size="0.04 0.022 0.003", friction=f"{disk_mu:g} 0.005 0.0001",
+    _sub(b, "geom", name="disk", type="box", size=f"{half[0]:g} {half[1]:g} 0.003", friction=f"{disk_mu:g} 0.005 0.0001",
          solref=f"{float(tc) if tc else 0.004:g} 1", solimp="0.95 0.99 0.0005", **look.get("disk", {}))
     # width test: two kinematic pads like the gripper's (10 mm along the length, 20 mm tall)
     for s in ("l", "r"):
@@ -102,21 +128,24 @@ def build(lat: BallLattice, timestep, mu=0.55, disk_mu=0.9, video=False):
     return mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
 
 
-def _setup(mat: BallMaterial, n, timestep, video=False):
-    key = (tuple(n), timestep, video)
+def _setup(mat: BallMaterial, n, timestep, video=False, half=TESTS["disk"]["half"], height=None):
+    """height: block height, m (None = REAL_DIMS); the mass scales with it (same density)"""
+    dims = (REAL_DIMS[0], REAL_DIMS[1], height or REAL_DIMS[2])
+    mass = REAL_MASS * dims[2] / REAL_DIMS[2]
+    key = (tuple(n), timestep, video, tuple(half)) + ((height,) if height else ())
     if key not in _CACHE:
         # n: (nx, ny, nz) uniform grid, or ("g", fine_mm, coarse_mm, band_mm, nz) locally refined
         # or ("nigiri", fine_mm, coarse_mm, band_mm, exp, collide) shaped, middle band refined
-        lat = (BallLattice(grade=n[1:]) if n[0] == "g" else BallLattice(grade=n) if n[0] == "nigiri"
-               else BallLattice(n, REAL_DIMS))
-        m = build(lat, timestep, video=video)
+        lat = (BallLattice(dims=dims, grade=n[1:]) if n[0] == "g" else BallLattice(dims=dims, grade=n) if n[0] == "nigiri"
+               else BallLattice(n, dims))
+        m = build(lat, timestep, video=video, half=half)
         _CACHE[key] = (lat, m, BallState(m, lat))
     lat, m, bs = _CACHE[key]
     d = mujoco.MjData(m)
-    bs.set_mass(m, REAL_MASS)
+    bs.set_mass(m, mass)
     mujoco.mj_setConst(m, d)
-    bonds = BondModel(lat, mat, REAL_MASS / lat.N)
-    bs.place(d, lat.world((0, 0, REAL_DIMS[2] / 2 + 0.0003), 0.0))
+    bonds = BondModel(lat, mat, mass / lat.N)
+    bs.place(d, lat.world((0, 0, dims[2] / 2 + 0.0003), 0.0))
     return lat, m, d, bs, bonds
 
 
@@ -130,15 +159,20 @@ def _force(m, d, gid, others):
     return f
 
 
-def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fps=60, d_max=D_MAX,
-              on_frame=None, free_s=0.0):
+def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fps=60, d_max=None,
+              on_frame=None, free_s=0.0, test="disk"):
     """returns dict(delta_mm, force_N (loading), set_mm, pieces, broken, ok).
+    test: "disk" or "tool" (TESTS): the pressing box, its weight (zero / end of the stroke) and the depth.
     on_frame(phase, delta_mm or None, force_N, m, d, bonds) is called after every frame (for videos);
     phase is "settle", "load" or "unload"; delta is None until the disk first carries the load.
     free_s > 0 (videos, 2026-12-10): after the unload the disk goes up 4 mm more and the sushi is left
     alone for free_s s, phase "free" with delta = how much lower its top is than before the press, and
     free_set_mm = that at the end (does it keep springing back once nothing touches it?)"""
-    lat, m, d, bs, bonds = _setup(mat, n, timestep, video=on_frame is not None)
+    spec = TESTS[test]
+    d_max = spec["d_max"] if d_max is None else d_max
+    tool_w = spec["weight"]
+    lat, m, d, bs, bonds = _setup(mat, n, timestep, video=on_frame is not None, half=spec["half"],
+                                  height=spec.get("height"))
     cb = on_frame or (lambda *a: None)
     nsub = int(round(1 / fps / timestep))
     disk = m.body("disk").mocapid[0]
@@ -181,7 +215,7 @@ def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fp
         if bad():
             return dict(ok=False)
         if z0 is None:
-            if f >= DISK_W:
+            if f >= tool_w:
                 z0 = z
             cb("load", None if z0 is None else 0.0, f, m, d, bonds)
             continue
@@ -201,7 +235,7 @@ def run_press(mat: BallMaterial, n=(6, 3, 3), timestep=1 / 4800, speed=0.002, fp
         if bad():
             return dict(ok=False)
         cb("unload", 1000 * (z0 - z), f, m, d, bonds)
-        if f < DISK_W:
+        if f < tool_w:
             set_mm = 1000 * (z0 - z)
             break
     free_set_mm = None
@@ -257,7 +291,7 @@ REAL = None
 def loss(res, real):
     if not res.get("ok") or res.get("set_mm") is None:
         return 1e3, {}
-    F = np.interp(GRID, res["delta_mm"], res["force_N"])
+    F = np.interp(real.get("grid", GRID), res["delta_mm"], res["force_N"])
     rmse = float(np.sqrt(np.mean((F - real["F"]) ** 2)))
     rel = float(np.mean(np.abs(F - real["F"]) / (real["F"] + 0.5)))
     set_err = abs(res["set_mm"] - real["set_mm"])
