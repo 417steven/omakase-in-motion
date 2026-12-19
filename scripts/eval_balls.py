@@ -69,10 +69,27 @@ def load_mat(mat_json):
     return mat
 
 
+def world_kw(mat_json):
+    """BallSushiEnv settings a press-fit json was fitted with: its nigiri lattice ("lattice") and
+    contact stiffness ("contact_tc"). {} for older jsons (the box lattice and soft contact as before).
+    The timestep is not taken from here: pass the json's "timestep" on the command line."""
+    if not mat_json:
+        return {}
+    j = json.loads(Path(mat_json).read_text(encoding="utf-8"))
+    kw = {}
+    ng = (j.get("lattice") or {}).get("nigiri")
+    if ng:
+        kw["grade"] = ("nigiri", *ng[:4], int(ng[4]), *ng[5:])
+    if j.get("contact_tc") is not None:
+        kw["contact_tc"] = float(j["contact_tc"])
+    return kw
+
+
 def _env(pad, mat_json, n, timestep, crush_set):
     key = (pad, mat_json, tuple(n), timestep, crush_set)
     if key not in _ENVS:
-        _ENVS[key] = BallSushiEnv(pad=pad, mat=load_mat(mat_json), n=tuple(n), timestep=timestep, crush_set=crush_set)
+        _ENVS[key] = BallSushiEnv(pad=pad, mat=load_mat(mat_json), n=tuple(n), timestep=timestep, crush_set=crush_set,
+                                  **world_kw(mat_json))
     return _ENVS[key]
 
 

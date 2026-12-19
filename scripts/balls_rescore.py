@@ -95,18 +95,22 @@ def write_rescore(p, rows):
             for lv in SET_LEVELS_MM:
                 for pc in (True, False):
                     w.writerow([g, s, v, lv, pc, round(sum(reclassify(r, lv, pc) == "" for r in rs) / len(rs), 3)])
+            # only falling into pieces is 夾散 (the r3_082 rerun, 2026-12-17: that sushi keeps any dent)
+            w.writerow([g, s, v, "none", True, round(sum(reclassify(r, None, True) == "" for r in rs) / len(rs), 3)])
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("src", help="results folder: <src>/episodes.csv, or */v*/episodes.csv below it")
     ap.add_argument("dst")
-    ap.add_argument("--set", type=float, default=3.0, help="mm, 夾散 = permanent set > this (or in pieces)")
+    ap.add_argument("--set", default="3", help="mm, 夾散 = permanent set > this (or in pieces); "
+                    "'none' = only falling into pieces is 夾散 (the set is measured, not judged)")
     ap.add_argument("--replace", nargs="*", default=[], metavar="GROUP=CSV",
                     help="drop GROUP's rows and take them from CSV (a run at the new level)")
     a = ap.parse_args()
-    if a.set not in SET_LEVELS_MM:
-        ap.error(f"--set must be one of the logged levels {SET_LEVELS_MM}")
+    a.set = None if a.set.lower() == "none" else float(a.set)
+    if a.set is not None and a.set not in SET_LEVELS_MM:
+        ap.error(f"--set must be 'none' or one of the logged levels {SET_LEVELS_MM}")
     src, dst = Path(a.src), Path(a.dst)
     top = src / "episodes.csv"
     files = [top] if top.exists() else sorted(src.glob("*/v*/episodes.csv"))

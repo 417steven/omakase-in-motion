@@ -37,7 +37,7 @@ from omakase.grasp import ForceRule, GraspController, Oracle, Teacher
 from omakase.scene import SceneCfg
 from omakase.tracker import encode_action
 
-from eval_balls import load_mat                                         # noqa: E402  (same folder)
+from eval_balls import load_mat, world_kw                                         # noqa: E402  (same folder)
 from gen_demos_fragile import FREE_PHASES, TASK, features, state_names  # noqa: E402
 
 _G = {}
@@ -46,7 +46,7 @@ _G = {}
 def _init(mat_json, teacher, F, v, timestep=1 / 4800, crush_set=None):
     kw = {} if crush_set is None else dict(crush_set=crush_set)
     env = BallSushiEnv(pad="spring", mat=load_mat(mat_json), render=True, cameras=("front", "wrist"),
-                       timestep=timestep, **kw)
+                       timestep=timestep, **kw, **world_kw(mat_json))
     strat = {"teacher": lambda: Teacher(v=v), "oracle": lambda: Oracle(F, v)}.get(teacher, lambda: ForceRule(F, v))()
     ctl = GraspController(env, strat, pad=PadSensor())
     env.home_q = ctl.home_q()

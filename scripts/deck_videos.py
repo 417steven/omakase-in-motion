@@ -45,7 +45,7 @@ def rule(a):
     Vs = tuple(int(v) if float(v).is_integer() else v for v in a.v)
     pad, label, make = next(s for s in eb.settings(a.group, tuple(a.F), Vs) if s[1] == a.setting)
     env = BallSushiEnv(pad=pad, mat=eb.load_mat(a.mat), n=tuple(a.n_balls), timestep=a.timestep,
-                       crush_set=a.crush_set / 1000, render=True)
+                       crush_set=a.crush_set / 1000, render=True, **eb.world_kw(a.mat))
     ctl = GraspController(env, make(), pad=PadSensor())
     env.home_q = ctl.home_q()
     cfg = ev.episode_cfg(a.seed, a.speed)

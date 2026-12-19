@@ -1,0 +1,12 @@
+Thu Dec 17 00:40:25 CST 2026 demos (oracle, F=0.8 N, v=0.010 m/s, 400, dt=3.223454519070822e-05)
+saved 400/404 demos (teacher success 99%; fails {'dropped': 4}) to data/r3_082_D, data/r3_082_F
+Thu Dec 17 12:22:20 CST 2026 train seeds 0, 60000 steps
+scripts/run_oracle_DF.sh: line 61: 2136297 Killed                  lerobot-train --dataset.repo_id=local/${TAG}_$1 --dataset.root=data/${TAG}_$1 --dataset.image_transforms.enable=true --seed=$2 --policy.type=$POLICY --policy.push_to_hub=false --policy.device=cuda --output_dir=$d --job_name=$name --steps=$STEPS --batch_size=32 --save_freq=$SAVE_FREQ --num_workers=8 > $d.log 2>&1
+Thu Dec 17 16:40:21 CST 2026 relaunch after the D OOM (F done)
+Thu Dec 17 16:40:21 CST 2026 train seeds 0, 60000 steps
+Thu Dec 17 16:40:21 CST 2026 resume diffusion_r3_082_D_s0 from 020000
+Thu Dec 17 19:28:40 CST 2026 eval D / F (GPU) + RL fine-tuning of D = E (CPU)
+Fri Dec 18 22:07:19 CST 2026 RL s0 FAILED, see outputs/rl_residual_r3_082_D_s0.log
+Fri Dec 18 22:07:19 CST 2026 eval E
+Fri Dec 18 22:07:22 CST 2026 stopped RL 805067 after it010 (user: 10 iterations)
+Sat Dec 19 05:34:42 CST 2026 DONE

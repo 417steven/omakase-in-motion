@@ -1,0 +1,49 @@
+{
+ "policy": "outputs/diffusion_r3_082_D_s0/checkpoints/last/pretrained_model",
+ "variant": "D",
+ "group": "D",
+ "type": "diffusion",
+ "args": {
+  "policy": "outputs/diffusion_r3_082_D_s0/checkpoints/last/pretrained_model",
+  "name": "diffusion_r3_082_D_s0_own",
+  "n": 10,
+  "t": [
+   0.5
+  ],
+  "speed": [
+   0.15
+  ],
+  "seed": 50000,
+  "vel_err": 0.05,
+  "temporal_ensemble": null,
+  "n_action_steps": 8,
+  "ddim_steps": 10,
+  "grip_rule": null,
+  "grip_rule_v": 0.01,
+  "videos": 1,
+  "trace": false,
+  "out": "results_r3_082_DF/diffusion_r3_082_D_s0_own/v0.15",
+  "balls": "results_balls/fit_joint29/press_fit.json",
+  "timestep": 3.223454519070822e-05,
+  "crush_set": 1000.0,
+  "residual": null,
+  "device": "cuda"
+ },
+ "success": 0.2,
+ "fails": {
+  "掉了": 8,
+  "成功": 2
+ },
+ "per_speed": {
+  "0.15": 0.2
+ },
+ "per_t": {
+  "0.5": 0.2
+ },
+ "success_deform": 0.2,
+ "fails_deform": {
+  "掉了": 8,
+  "成功": 2
+ },
+ "perm_set_mm_median": 4.9145
+}

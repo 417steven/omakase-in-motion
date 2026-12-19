@@ -40,7 +40,7 @@ import residual as R
 _W = {}
 
 
-def _winit(policy_path, mat_json, timestep, device, nact, ddim, threads, egl, counter):
+def _winit(policy_path, mat_json, timestep, device, nact, ddim, threads, egl, counter, crush_set=0.003):
     """device / egl: comma lists; worker k (in start order) takes entry k mod len, so with
     --device cuda:0,cuda:1,cuda:2 the workers' D inference is spread over three GPUs (one GPU was
     saturated by 16 workers, 2026-12-09); egl gives the matching MUJOCO_EGL_DEVICE_ID for rendering"""
@@ -58,12 +58,12 @@ def _winit(policy_path, mat_json, timestep, device, nact, ddim, threads, egl, co
     from omakase.fragile import FragileObs, NoisyTracker, PadSensor
     from omakase.grasp import GraspController, Teacher
     from omakase.tracker import DecomposedController
-    from eval_balls import load_mat
+    from eval_balls import load_mat, world_kw
     from eval_policy import load_policy
     policy, pre, post, pcfg = load_policy(policy_path, device, None, nact, ddim)
     assert pcfg.output_features["action"].shape[0] == 9, "E fine-tunes D (9-dim decomposed action)"
     env = BallSushiEnv(pad="spring", mat=load_mat(mat_json), render=True, cameras=("front", "wrist"),
-                       timestep=timestep)
+                       timestep=timestep, crush_set=crush_set, **world_kw(mat_json))
     env.home_q = GraspController(env, Teacher()).home_q()
     tracker, pad, obsb, ik = NoisyTracker(env), PadSensor(), FragileObs(env), IK(env)
     _W.update(policy=policy, pre=pre, post=post, env=env, tracker=tracker, pad=pad, obsb=obsb,
@@ -154,6 +154,8 @@ def main():
     ap.add_argument("--egl-devices", default="",
                     help="comma list of MUJOCO_EGL_DEVICE_ID, one per --device entry (empty: keep the env's)")
     ap.add_argument("--threads", type=int, default=2, help="torch threads per worker")
+    ap.add_argument("--crush-set", type=float, default=3.0,
+                    help="mm, env 夾散 rule (only the squashed colour in the images; the reward ignores it)")
     ap.add_argument("--n-action-steps", type=int, default=8)
     ap.add_argument("--ddim-steps", type=int, default=10)
     ap.add_argument("--workers", type=int, default=24)
@@ -173,6 +175,12 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    # a running launcher fixes --workers when it starts; outputs/rl_max_workers (one number), when
+    # present, caps it, so the worker count can still be lowered before RL begins (memory: ~2.6 GB each)
+    cap = Path("outputs/rl_max_workers")
+    if cap.exists():
+        args.workers = min(args.workers, int(cap.read_text().split()[0]))
+        print(f"workers capped to {args.workers} by {cap}", flush=True)
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     eps = args.eps or 2 * args.workers
     torch.manual_seed(args.seed)
@@ -181,7 +189,7 @@ def main():
     ctx = mp.get_context("spawn")
     pool = ProcessPoolExecutor(args.workers, mp_context=ctx, initializer=_winit, initargs=(
         args.policy, args.mat, args.timestep, args.device, args.n_action_steps, args.ddim_steps, args.threads,
-        args.egl_devices, ctx.Value("i", 0)))
+        args.egl_devices, ctx.Value("i", 0), args.crush_set / 1000))
     n_in = pool.submit(_n_in_worker).result()      # FragileObs state + D action (9) + force estimate
     net = R.Residual(n_in, args.hid, args.log_std)
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)

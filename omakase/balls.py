@@ -131,8 +131,11 @@ class BallSushiEnv(FragileSushiEnv):
 
     def __init__(self, pad="spring", mat: BallMaterial | None = None, n=(6, 3, 3), dims=REAL_DIMS,
                  timestep=1 / 4800, crush_set=CRUSH_SET, render=False, cameras=("front", "wrist"),
-                 grip_kp=4000.0, grip_force=20.0, vary=0.10, grade=None):
-        scene = SceneCfg(timestep=timestep, sushi_model="balls", ball_n=tuple(n), ball_dims=tuple(dims), pad=pad,
+                 grip_kp=4000.0, grip_force=20.0, vary=0.10, grade=None, contact_tc=None):
+        # contact_tc: solref timeconst of the ball and pad contacts (None = SceneCfg's 0.004); the
+        # press-fitted materials since 2026-12-10 need the hard contact they were fitted with (0.0005)
+        extra = {} if contact_tc is None else dict(contact_timeconst=float(contact_tc))
+        scene = SceneCfg(timestep=timestep, sushi_model="balls", ball_n=tuple(n), ball_dims=tuple(dims), pad=pad, **extra,
                          ball_grade=None if grade is None else tuple(grade),
                          grip_kp=grip_kp, grip_kv=2 * 0.8 * math.sqrt(grip_kp * 0.014), grip_force=grip_force)
         SushiEnv.__init__(self, scene, render=render, cameras=cameras)

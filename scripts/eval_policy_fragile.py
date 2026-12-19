@@ -78,9 +78,9 @@ def main():
     variant = "D" if adim == 9 else "F"
     if args.balls:
         from omakase.balls import BallSushiEnv
-        from eval_balls import load_mat
+        from eval_balls import load_mat, world_kw
         env = BallSushiEnv(pad="spring", mat=load_mat(args.balls), render=True, cameras=("front", "wrist"),
-                           timestep=args.timestep, crush_set=args.crush_set / 1000)
+                           timestep=args.timestep, crush_set=args.crush_set / 1000, **world_kw(args.balls))
         if list(args.t) == list(T_GRID):
             args.t = [0.5]
     else:
