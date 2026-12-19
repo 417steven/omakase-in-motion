@@ -86,6 +86,27 @@ D／F／E 各速度（每格 10 回合）：
 
 注意：從夾爪滑落、剛好掉在盤子上的也算成功；D／F／E 搬運時壽司下滑的問題，新規則看不出來。
 
+## 2026-12-19 A、B 縮小固定開口（15–19 mm）
+
+A、B 原本的固定開口是 20–24 mm，22 mm 以上幾乎全失敗，所以加了 `--w` 選項，把開口縮到 15–19 mm 重跑（每個寬度、每種速度 10 回合，共 360 回合，server7 約 7.9 小時）。用「放在盤子內」計分：
+
+| 開口 | A：0.05 / 0.10 / 0.15 m/s | A 合計 | B：0.05 / 0.10 / 0.15 m/s | B 合計 | 平均殘留變形 A／B |
+|---|---|---|---|---|---|
+| 15 mm | 10 / 4 / 0 | 14/30 | 10 / 3 / 0 | 13/30 | 7.0 / 5.4 mm |
+| 16 mm | 10 / 5 / 0 | 15/30 | 10 / 5 / 0 | 15/30 | 6.4 / 5.0 mm |
+| 17 mm | 10 / 6 / 0 | 16/30 | 10 / 6 / 0 | 16/30 | 5.9 / 4.6 mm |
+| 18 mm | 10 / 8 / 1 | **19/30** | 10 / 6 / 1 | 17/30 | 5.3 / 4.1 mm |
+| 19 mm | 10 / 8 / 1 | **19/30** | 8 / 7 / 1 | 16/30 | 4.6 / 4.1 mm |
+| 20 mm（之前） | 5 / 7 / 1 | 13/30 | 3 / 4 / 1 | 8/30 | 4.3 / 3.1 mm |
+| 21 mm（之前） | 0 / 3 / 1 | 4/30 | 0 / 2 / 1 | 3/30 | 3.4 / 2.7 mm |
+| 22–24 mm（之前） | 幾乎 0 | 0–1/30 | 0 | 0/30 | 1.0–2.4 mm |
+
+- 開口縮到 18–19 mm 最好（A 19/30），再窄反而變差，推歪壽司的次數變多。
+- 0.05 m/s 時 15–18 mm 都是 10/10；0.15 m/s 時每個寬度最多 1/10，大多是「沒夾到」，固定開口追不上快的輸送帶。
+- 代價是壽司被壓扁：殘留變形 4.6–7 mm，但 360 回合都沒有散成兩塊以上，所以新規則算成功；用舊的 3 mm 凹痕規則全部是 0。
+- hard（-5.25 mm）這組兩次跑的結果完全一樣（A 9/30、B 7/30），同樣的種子可以重現。
+- 對照：C 定力（1.0 N、10 mm/s）和 Oracle 都是 30/30。
+
 ## 怎麼跑的
 
 - 策略測試（server7）：
@@ -95,6 +116,8 @@ D／F／E 各速度（每格 10 回合）：
   python scripts/eval_balls.py --group C --n 10 --workers 16 ... --out results_balls/eval_r3_082_C
   python scripts/eval_balls.py --group C --F 0.1 0.15 0.2 --n 10 --workers 8 ... --out results_balls/eval_r3_082_Clow
   python scripts/balls_rescore.py --set none results_balls/eval_r3_082_C results_balls/eval_r3_082_C_pieces
+  python scripts/eval_balls.py --group A B --w 15 16 17 18 19 --n 10 --workers 30 ... --out results_balls/eval_r3_082_ABnarrow
+  python scripts/balls_rescore.py --set none --plate results_balls/eval_r3_082_ABnarrow results_balls/eval_r3_082_ABnarrow_plate
   ```
 - 示範資料＋D/F 訓練＋E 強化學習＋評估（`scripts/run_oracle_DF.sh`）：
   ```
@@ -110,6 +133,8 @@ D／F／E 各速度（每格 10 回合）：
 ## 檔案
 
 - `strategies/{ABTO,C,Clow}_episodes.csv`：每回合結果（已經用「只算散開」重新計分）；`*_rescore.csv`：各種凹痕門檻下的成功率。
+- `strategies/ABnarrow_{episodes,rescore}.csv`：A、B 開口 15–19 mm 的結果（episodes 已經用「放在盤子內」計分）。
+- `success_on_plate.csv`：每組設定用「放在盤子內」計分的成功次數（含 15–19 mm）。
 - `policies/{D,F,E}_v{0.05,0.1,0.15}_{episodes.csv,summary.json}`：D/F/E 的評估結果。
 - `policies/E_rl_log.csv`：強化學習每輪紀錄（`wall_s` 是累計秒數）。
 - `pipeline_log.txt`：`run_oracle_DF.sh` 的紀錄。
