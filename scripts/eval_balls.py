@@ -41,10 +41,10 @@ ORACLE_F = (0.3, 0.5, 0.8, 1.2)        # N
 ORACLE_V = (5, 10)                     # mm/s
 
 
-def settings(group, Fs=ev.F_SWEEP, Vs=ev.V_SWEEP_MM):
+def settings(group, Fs=ev.F_SWEEP, Vs=ev.V_SWEEP_MM, Ws=W_SWEEP_MM):
     if group in ("A", "B"):
         pad = "rigid" if group == "A" else "spring"
-        out = [(pad, f"w={w}mm", (lambda w=w: FixedOpening(w / 1000, 0.003))) for w in W_SWEEP_MM]
+        out = [(pad, f"w={w}mm", (lambda w=w: FixedOpening(w / 1000, 0.003))) for w in Ws]
         out.append((pad, f"w=hard({ev.W_HARD_REL_MM:+g}mm)", lambda: FixedOpening(ev.W_HARD_REL_MM / 1000, 0.003, rel=True)))
         return out
     if group == "C":
@@ -94,8 +94,8 @@ def _env(pad, mat_json, n, timestep, crush_set):
 
 
 def run_one(job):
-    group, idx, speed, seed, Fs, Vs, mat_json, n, timestep, crush_set = job
-    pad, label, make = settings(group, Fs, Vs)[idx]
+    group, idx, speed, seed, Fs, Vs, mat_json, n, timestep, crush_set, Ws = job
+    pad, label, make = settings(group, Fs, Vs, Ws)[idx]
     env = _env(pad, mat_json, n, timestep, crush_set)
     ctl = GraspController(env, make(), pad=PadSensor())
     if not hasattr(env, "_home_done"):
@@ -131,6 +131,7 @@ def main():
     ap.add_argument("--F", type=float, nargs="+", default=list(ev.F_SWEEP))
     ap.add_argument("--v", type=float, nargs="+", default=list(ev.V_SWEEP_MM))
     ap.add_argument("--only", nargs="+", default=None)
+    ap.add_argument("--w", type=float, nargs="+", default=list(W_SWEEP_MM), help="group A / B fixed openings, mm")
     ap.add_argument("--mat", default="results_balls/press_fit.json")
     ap.add_argument("--balls", type=int, nargs=3, default=[6, 3, 3])
     ap.add_argument("--timestep", type=float, default=1 / 4800)
@@ -142,15 +143,16 @@ def main():
     if args.mat and not mat_json:
         print(f"WARNING: {args.mat} not found, using the default BallMaterial")
     Fs, Vs = tuple(args.F), tuple(int(v) if float(v).is_integer() else v for v in args.v)
+    Ws = tuple(int(w) if float(w).is_integer() else w for w in args.w)
     jobs = []
     for g in args.group:
-        for si, st in enumerate(settings(g, Fs, Vs)):
+        for si, st in enumerate(settings(g, Fs, Vs, Ws)):
             if args.only and st[1] not in args.only:
                 continue
             for v in args.speed:
                 for i in range(args.n):
                     jobs.append((g, si, v, args.seed + i, Fs, Vs, mat_json, tuple(args.balls), args.timestep,
-                                 args.crush_set / 1000))
+                                 args.crush_set / 1000, Ws))
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     print(f"{len(jobs)} episodes on {args.workers} workers -> {out}", flush=True)
     t0 = time.time()

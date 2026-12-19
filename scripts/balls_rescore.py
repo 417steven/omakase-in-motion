@@ -61,10 +61,19 @@ def reclassify(r, set_mm=3.0, pieces=True):
     return ""
 
 
-def rescore_rows(rows, set_mm, pieces=True):
-    """pieces=False: breaking into pieces is not 夾散 by itself (only the permanent set counts)"""
+def on_plate(r):
+    """Steven 2026-12-19: success = the sushi ends up on the plate in one piece, however it got
+    there (it may slide out of the fingers just before the release)"""
+    return _true(r["placed"]) and not _true(r["in_gripper_end"]) and (_num(r.get("pieces")) or 1) <= 1
+
+
+def rescore_rows(rows, set_mm, pieces=True, plate=False):
+    """pieces=False: breaking into pieces is not 夾散 by itself (only the permanent set counts);
+    plate=True: success = on_plate(r), otherwise the failure the normal rule gives (off_plate if none)"""
     for r in rows:
         f = reclassify(r, set_mm, pieces)
+        if plate:
+            f = "" if on_plate(r) else (f or "off_plate")
         r["fail"], r["fail_zh"], r["success"] = f, FAIL_ZH[f], str(f == "")
         r["crush_set_mm"] = set_mm
     return rows
@@ -107,6 +116,8 @@ def main():
                     "'none' = only falling into pieces is 夾散 (the set is measured, not judged)")
     ap.add_argument("--replace", nargs="*", default=[], metavar="GROUP=CSV",
                     help="drop GROUP's rows and take them from CSV (a run at the new level)")
+    ap.add_argument("--plate", action="store_true",
+                    help="success = the sushi ends on the plate in one piece (Steven, 2026-12-19)")
     a = ap.parse_args()
     a.set = None if a.set.lower() == "none" else float(a.set)
     if a.set is not None and a.set not in SET_LEVELS_MM:
@@ -119,7 +130,7 @@ def main():
         for spec in a.replace:
             g, csv_path = spec.split("=", 1)
             rows = [r for r in rows if r["group"] != g] + [r for r in read(csv_path) if r["group"] == g]
-        rows = rescore_rows(rows, a.set)
+        rows = rescore_rows(rows, a.set, plate=a.plate)
         out = dst / p.relative_to(src)
         write(out, rows)
         if p == top:
