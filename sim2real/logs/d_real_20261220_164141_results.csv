@@ -1,0 +1,10 @@
+episode,result,end_phase,events,infer_ms
+1,y,done,"{""policy"": 0.267, ""lift_latch"": 3.4, ""lift_tcp_z_mm"": 88.4, ""hold"": 4.133, ""lower"": 4.967, ""release"": 5.333, ""retreat"": 5.867, ""done"": 6.7}",314.7
+2,y,done,"{""policy"": 0.267, ""lift_latch"": 3.9, ""lift_tcp_z_mm"": 75.8, ""hold"": 4.267, ""lower"": 5.1, ""release"": 5.433, ""retreat"": 5.967, ""done"": 6.8}",266.9
+3,d,done,"{""policy"": 0.267, ""lift_latch"": 3.2, ""lift_tcp_z_mm"": 92.5, ""hold"": 4.133, ""lower"": 4.967, ""release"": 5.433, ""retreat"": 5.967, ""done"": 6.8}",269.8
+4,y,done,"{""policy"": 0.367, ""lift_latch"": 3.6, ""lift_tcp_z_mm"": 84.5, ""hold"": 6.733, ""lower"": 7.567, ""release"": 7.933, ""retreat"": 8.467, ""done"": 9.3}",266.5
+5,y,done,"{""policy"": 0.667, ""lift_latch"": 4.1, ""lift_tcp_z_mm"": 79.7, ""hold"": 4.933, ""lower"": 5.767, ""release"": 6.167, ""retreat"": 6.7, ""done"": 7.533}",270.1
+6,y,done,"{""policy"": 1.433, ""lift_latch"": 4.367, ""lift_tcp_z_mm"": 89.4, ""hold"": 4.6, ""lower"": 5.433, ""release"": 5.5, ""retreat"": 6.033, ""done"": 6.867}",268.9
+7,y,done,"{""policy"": 0.7, ""lift_latch"": 3.867, ""lift_tcp_z_mm"": 80.2, ""hold"": 6.533, ""lower"": 7.367, ""release"": 7.667, ""retreat"": 8.2, ""done"": 9.033}",266.2
+8,y,done,"{""policy"": 0.667, ""lift_latch"": 3.533, ""lift_tcp_z_mm"": 85.3, ""hold"": 4.1, ""lower"": 4.933, ""release"": 5.3, ""retreat"": 5.833, ""done"": 6.667}",278.1
+9,d,done,"{""policy"": 0.267, ""lift_latch"": 3.533, ""lift_tcp_z_mm"": 81.5, ""hold"": 3.933, ""lower"": 4.767, ""release"": 5.067, ""retreat"": 5.6, ""done"": 6.433}",273.1

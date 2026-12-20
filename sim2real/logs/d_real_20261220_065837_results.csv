@@ -1,0 +1,2 @@
+episode,result,end_phase,events,infer_ms
+1,Y,done,"{""policy"": 1.233, ""lift_tcp_z_mm"": 115.3, ""hold"": 6.133, ""lower"": 6.967, ""release"": 7.967, ""retreat"": 8.5, ""done"": 9.333}",295.6

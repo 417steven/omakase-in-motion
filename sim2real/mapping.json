@@ -1,0 +1,31 @@
+{
+  "source": "joints 1-6: vendor identity mapping, visually confirmed on pose1+pose2 (2026-12-12); gripper: measured 2026-12-12, closed 1.4 deg = 0 mm, open 107.5 deg = 68.1 mm gap",
+  "sign": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "offset_deg": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "grip_open_deg": 82.88,
+  "grip_m_per_deg": 0.00032092,
+  "grip_measurements": {
+    "closed": {
+      "deg": 1.4,
+      "gap_mm": 0.0
+    },
+    "open": {
+      "deg": 107.5,
+      "gap_mm": 68.1
+    }
+  }
+}

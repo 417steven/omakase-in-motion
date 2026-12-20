@@ -1,0 +1,11 @@
+episode,result,end_phase,events,infer_ms
+1,picked but dragged,abort,"{""policy"": 1.167, ""yaw_hold_deg"": -55.9, ""grip_lock"": 3.5, ""gave_up_y_mm"": 152, ""abort"": 3.833}",341.4
+2,y,done,"{""policy"": 0.267, ""yaw_hold_deg"": -78.3, ""grip_lock"": 2.267, ""lift_latch"": 2.9, ""lift_forced"": true, ""lift_tcp_z_mm"": 93.9, ""hold"": 3.2, ""lower"": 4.033, ""release"": 4.5, ""retreat"": 5.033, ""done"": 5.867}",272.8
+3,y,done,"{""policy"": 0.267, ""yaw_hold_deg"": -73.2, ""grip_lock"": 2.433, ""lift_latch"": 3.067, ""lift_forced"": true, ""lift_tcp_z_mm"": 93.9, ""hold"": 3.367, ""lower"": 4.2, ""release"": 4.667, ""retreat"": 5.2, ""done"": 6.033}",273.3
+4,y,done,"{""policy"": 0.267, ""yaw_hold_deg"": -41.7, ""grip_lock"": 2.333, ""lift_latch"": 2.967, ""lift_forced"": true, ""lift_tcp_z_mm"": 92.7, ""hold"": 3.3, ""lower"": 4.133, ""release"": 4.6, ""retreat"": 5.133, ""done"": 5.967}",270.6
+5,y,done,"{""policy"": 1.5, ""yaw_hold_deg"": -75.2, ""grip_lock"": 3.3, ""lift_latch"": 3.933, ""lift_forced"": true, ""lift_tcp_z_mm"": 92.6, ""hold"": 4.233, ""lower"": 5.067, ""release"": 5.533, ""retreat"": 6.067, ""done"": 6.9}",286.4
+6,y,done,"{""policy"": 0.267, ""yaw_hold_deg"": -51.7, ""grip_lock"": 2.367, ""lift_latch"": 3.0, ""lift_forced"": true, ""lift_tcp_z_mm"": 92.5, ""hold"": 3.3, ""lower"": 4.133, ""release"": 4.6, ""retreat"": 5.133, ""done"": 5.967}",285.8
+7,y,done,"{""policy"": 1.133, ""yaw_hold_deg"": 3.6, ""grip_lock"": 3.1, ""lift_latch"": 3.733, ""lift_forced"": true, ""lift_tcp_z_mm"": 93.0, ""hold"": 4.067, ""lower"": 4.9, ""release"": 5.367, ""retreat"": 5.9, ""done"": 6.733}",277.8
+8,y,done,"{""policy"": 0.267, ""yaw_hold_deg"": -4.5, ""grip_lock"": 2.267, ""lift_latch"": 2.9, ""lift_forced"": true, ""lift_tcp_z_mm"": 94.2, ""hold"": 3.2, ""lower"": 4.033, ""release"": 4.5, ""retreat"": 5.033, ""done"": 5.867}",274.6
+9,n,done,"{""policy"": 9.533, ""yaw_hold_deg"": -80.9, ""grip_lock"": 11.367, ""lift_latch"": 12.0, ""lift_forced"": true, ""lift_tcp_z_mm"": 90.2, ""hold"": 12.3, ""lower"": 13.133, ""release"": 13.6, ""retreat"": 14.133, ""done"": 14.967}",286.1
+10,y,done,"{""policy"": 0.5, ""yaw_hold_deg"": -87.0, ""grip_lock"": 2.467, ""lift_latch"": 3.1, ""lift_forced"": true, ""lift_tcp_z_mm"": 94.4, ""hold"": 3.4, ""lower"": 4.233, ""release"": 4.7, ""retreat"": 5.233, ""done"": 6.067}",278.0

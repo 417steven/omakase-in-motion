@@ -1,0 +1,7 @@
+episode,result,end_phase,events,infer_ms
+1,"y, not exactly aligned",done,"{""policy"": 3.733, ""yaw_hold_deg"": -69.9, ""grip_lock"": 6.4, ""lift_latch"": 7.033, ""lift_forced"": true, ""lift_tcp_z_mm"": 95.0, ""hold"": 7.3, ""lower"": 8.133, ""release"": 8.6, ""retreat"": 9.133, ""done"": 9.967}",310.8
+2,n,done,"{""policy"": 1.467, ""yaw_hold_deg"": -80.7, ""grip_lock"": 4.1, ""lift_latch"": 4.733, ""lift_forced"": true, ""lift_tcp_z_mm"": 91.8, ""hold"": 5.033, ""lower"": 5.867, ""release"": 6.333, ""retreat"": 6.867, ""done"": 7.7}",271.7
+3,y,done,"{""policy"": 0.4, ""yaw_hold_deg"": -78.0, ""grip_lock"": 2.533, ""lift_latch"": 3.167, ""lift_forced"": true, ""lift_tcp_z_mm"": 94.4, ""hold"": 3.467, ""lower"": 4.3, ""release"": 4.767, ""retreat"": 5.3, ""done"": 6.133}",275.8
+4,"y,not exactly aligned",done,"{""policy"": 0.267, ""yaw_hold_deg"": -7.0, ""grip_lock"": 2.433, ""lift_latch"": 3.067, ""lift_forced"": true, ""lift_tcp_z_mm"": 93.4, ""hold"": 3.367, ""lower"": 4.2, ""release"": 4.667, ""retreat"": 5.2, ""done"": 6.033}",280.6
+5,y,done,"{""policy"": 2.433, ""yaw_hold_deg"": -43.9, ""grip_lock"": 4.7, ""lift_latch"": 5.333, ""lift_forced"": true, ""lift_tcp_z_mm"": 94.1, ""hold"": 5.633, ""lower"": 6.467, ""release"": 6.933, ""retreat"": 7.467, ""done"": 8.3}",275.3
+6,"y, not exactly aligned",done,"{""policy"": 0.267, ""yaw_hold_deg"": -68.7, ""grip_lock"": 2.3, ""lift_latch"": 2.933, ""lift_forced"": true, ""lift_tcp_z_mm"": 92.8, ""hold"": 3.267, ""lower"": 4.1, ""release"": 4.567, ""retreat"": 5.1, ""done"": 5.933}",273.0

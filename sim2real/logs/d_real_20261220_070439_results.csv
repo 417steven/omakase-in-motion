@@ -1,0 +1,11 @@
+episode,result,end_phase,events,infer_ms
+1,n,abort,"{""policy"": 3.3, ""gave_up_y_mm"": 152, ""abort"": 8.6}",290.8
+2,y,abort,"{""policy"": 0.267, ""gave_up_y_mm"": 151, ""abort"": 4.033}",278.0
+3,y,done,"{""policy"": 0.267, ""lift_tcp_z_mm"": 113.8, ""hold"": 5.0, ""lower"": 5.833, ""release"": 6.8, ""retreat"": 7.333, ""done"": 8.167}",264.0
+4,n,abort,"{""policy"": 0.867, ""gave_up_y_mm"": 152, ""abort"": 5.7}",266.5
+5,y,done,"{""policy"": 0.267, ""lift_tcp_z_mm"": 117.3, ""hold"": 4.033, ""lower"": 4.867, ""release"": 5.8, ""retreat"": 6.333, ""done"": 7.167}",269.9
+6,y,done,"{""policy"": 0.267, ""lift_tcp_z_mm"": 120.4, ""hold"": 4.7, ""lower"": 5.533, ""release"": 6.5, ""retreat"": 7.033, ""done"": 7.867}",264.3
+7,d,done,"{""policy"": 0.3, ""lift_tcp_z_mm"": 121.8, ""hold"": 4.633, ""lower"": 5.467, ""release"": 6.233, ""retreat"": 6.767, ""done"": 7.6}",267.1
+8,n,abort,"{""policy"": 0.267, ""gave_up_y_mm"": 150, ""abort"": 4.467}",266.7
+9,y,done,"{""policy"": 0.567, ""lift_tcp_z_mm"": 108.5, ""hold"": 4.533, ""lower"": 5.367, ""release"": 6.167, ""retreat"": 6.7, ""done"": 7.533}",271.1
+10,n,abort,"{""policy"": 0.267, ""gave_up_y_mm"": 155, ""abort"": 4.2}",269.3

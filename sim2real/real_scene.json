@@ -1,0 +1,32 @@
+{
+  "note": "Measured real setup, world frame = sim frame: origin at Cello base centre on the base bottom plane, +x toward the belt, +y = arm's left, z up.",
+  "measured": "2026-12-12",
+  "base_bottom_above_table_m": 0.03,
+  "belt_top_above_table_m": 0.072,
+  "belt_height_m": 0.042,
+  "belt_width_m": 0.1,
+  "belt_centerline_x_m": 0.3,
+  "belt_direction": "+y (right to left seen from behind the arm), reversed to match sim",
+  "belt_speed_m_s": 0.1,
+  "sim_defaults_for_reference": {
+    "belt_height_m": 0.045,
+    "belt_centerline_x_m": 0.3,
+    "belt_width_m": 0.1
+  },
+  "sushi_on": "belt surface directly (no plate; sim uses a plate ~8 mm above the belt)",
+  "sushi_model": "yellow mock-up, nominal sim size 51.7 x 25 x 24 mm (verify)",
+  "belt_upstream_end_y_m": -0.2617,
+  "belt_upstream_end_note": "measured 2026-12-19: upstream belt end is 261.7 mm upstream (-y) of the base centre, along the belt; belt 700 mm long (same as sim, but sim is centred at y=0, -350..+350)",
+  "belt_length_m": 0.7,
+  "belt_downstream_end_y_m": 0.4383,
+  "belt_speed_measured_m_s": 0.0765,
+  "belt_speed_note": "front tracker 2026-12-19 (logs/front_run1): 76.5 mm/s at the current controller setting; belt_speed_m_s is the earlier nominal value",
+  "belt_to_arm": {
+    "rot_deg": 2.39,
+    "shift_mm": [
+      -0.8,
+      -24.9
+    ],
+    "note": "belt-referenced coordinates (ruler, front camera, tracker) to the arm FK frame: arm = R(rot)(belt + shift). Fitted by tcp_check.py on 5 ruler points 2026-12-19, residual rms 2.3 mm. The arm also sits ~4 mm higher than FK (not corrected; the workspace guard floor is 14 mm above the belt)."
+  }
+}

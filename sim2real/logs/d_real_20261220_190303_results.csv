@@ -1,0 +1,3 @@
+episode,result,end_phase,events,infer_ms
+1,dragged,done,"{""policy"": 1.133, ""yaw_hold_deg"": -68.7, ""lift_latch"": 5.8, ""lift_tcp_z_mm"": 75.0, ""hold"": 6.367, ""lower"": 7.2, ""release"": 7.533, ""retreat"": 8.067, ""done"": 8.9}",311.3
+2,y_but_dragged,done,"{""policy"": 0.933, ""yaw_hold_deg"": -88.2, ""lift_latch"": 4.067, ""lift_tcp_z_mm"": 80.2, ""hold"": 4.367, ""lower"": 5.2, ""release"": 5.5, ""retreat"": 6.033, ""done"": 6.867}",265.1

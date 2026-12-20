@@ -1,0 +1,5 @@
+episode,result,end_phase,events,infer_ms
+1,speed 250cm/s,abort,"{""policy"": 1.367, ""gave_up_y_mm"": 154, ""abort"": 2.633}",577.2
+2,n,abort,"{""policy"": 2.6, ""gave_up_y_mm"": 229, ""abort"": 5.333}",424.8
+3,n,abort,"{""policy"": 2.5, ""gave_up_y_mm"": 151, ""abort"": 4.8}",466.3
+4,y,done,"{""policy"": 10.2, ""lift_latch"": 13.967, ""lift_tcp_z_mm"": 81.7, ""hold"": 14.533, ""lower"": 15.367, ""release"": 15.833, ""retreat"": 16.367, ""done"": 17.2}",372.3
