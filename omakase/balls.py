@@ -277,6 +277,11 @@ class BallSushiEnv(FragileSushiEnv):
 
     def step(self, action):
         a = np.asarray(action, np.float64).copy()
+        if self.act_delay > 0:            # arm lag: the command reaches the motors act_delay steps later
+            if not self._aq:
+                self._aq = [np.concatenate([np.rad2deg(self.home_q), [a[6]]])] * self.act_delay
+            self._aq.append(a)
+            a = self._aq.pop(0).copy()
         a[6] = a[6] - self.fp.grip_bias / 2 / 0.025 * 100.0
         d, m = self.data, self.model
         d.ctrl[:6] = np.deg2rad(a[:6])

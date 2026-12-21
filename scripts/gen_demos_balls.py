@@ -43,17 +43,19 @@ from gen_demos_fragile import FREE_PHASES, TASK, features, state_names  # noqa: 
 _G = {}
 
 
-def _init(mat_json, teacher, F, v, timestep=1 / 4800, crush_set=None):
+def _init(mat_json, teacher, F, v, timestep=1 / 4800, crush_set=None, arm_lag=0.0):
     kw = {} if crush_set is None else dict(crush_set=crush_set)
     env = BallSushiEnv(pad="spring", mat=load_mat(mat_json), render=True, cameras=("front", "wrist"),
                        timestep=timestep, **kw, **world_kw(mat_json))
     strat = {"teacher": lambda: Teacher(v=v), "oracle": lambda: Oracle(F, v)}.get(teacher, lambda: ForceRule(F, v))()
-    ctl = GraspController(env, strat, pad=PadSensor())
+    # arm lag (2026-12-21, sim-to-real): commands reach the motors arm_lag s late; the teacher aims that
+    # much further ahead (its velocity feed-forward is 0.04 s without lag)
+    ctl = GraspController(env, strat, pad=PadSensor(), tau_ff=0.04 + arm_lag)
     env.home_q = ctl.home_q()
     # the student's tracker (noisy, occluded): same as at test time; only differs from ctl.tracker
     # for a privileged demonstrator
     student = NoisyTracker(env) if ctl.privileged else None
-    _G.update(env=env, ctl=ctl, obsb=FragileObs(env), student=student)
+    _G.update(env=env, ctl=ctl, obsb=FragileObs(env), student=student, lag_steps=int(round(arm_lag * FPS)))
 
 
 def episode(seed, speeds, vel_err):
@@ -72,6 +74,7 @@ def _roll(job):
     env, ctl, obsb, student = _G["env"], _G["ctl"], _G["obsb"], _G["student"]
     cfg, fp = episode(seed, speeds, vel_err)
     obs = env.reset(cfg, fp)
+    env.act_delay = _G["lag_steps"]
     ctl.reset(np.random.default_rng(seed + 23))
     obsb.reset(np.random.default_rng(seed + 31))
     if student is not None:
@@ -111,6 +114,7 @@ def main():
     ap.add_argument("--vel-err", type=float, default=0.05)
     ap.add_argument("--out-D", default="data/balls_D")
     ap.add_argument("--out-F", default="data/balls_F")
+    ap.add_argument("--arm-lag", type=float, default=0.0, help="s; the arm executes commands this late (real Cello ~0.13)")
     ap.add_argument("--dry-run", action="store_true", help="roll out and check, write nothing")
     args = ap.parse_args()
     mat_json = args.mat if args.mat and Path(args.mat).exists() else None
@@ -130,7 +134,7 @@ def main():
     t0 = time.time()
     pool = mp.get_context("spawn").Pool(args.workers, initializer=_init,
                                         initargs=(mat_json, args.teacher, args.F, args.v, args.timestep,
-                                                  args.crush_set / 1000))
+                                                  args.crush_set / 1000, args.arm_lag))
     # at most 2 x workers rollouts in flight: writing the videos is slower than the rollouts, and an
     # unbounded imap queued every finished demo (~115 MB of images each) until the job ran out of
     # memory (killed at ~60 demos, 2026-12-08)

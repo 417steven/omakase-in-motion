@@ -1,0 +1,20 @@
+folder,setting,on_plate,episodes,fails
+lag_sweep,FAST_L0.13_R4,0,10,missed:7 pushed:3
+lag_sweep,RT_L0.13_R16,0,10,pushed:7 missed:3
+lag_sweep,RT_L0.13_R32,0,10,pushed:6 dropped:1 missed:3
+lag_sweep,RT_L0.13_R8,0,10,pushed:5 missed:5
+lag_sweep,RT_L0.20_R16,2,10,dropped:7 missed:1
+lag_sweep,RT_L0.20_R32,4,10,dropped:6
+lag_sweep,RT_L0.20_R8,6,30,missed:7 dropped:14 pushed:3
+lag_sweep,RT_L0.25_R8,2,10,missed:3 dropped:5
+lag_sweep_ref,REF_R8,24,30,dropped:6
+lag_sweep_realin,RI_L0.20_R8,0,10,missed:8 dropped:2
+lag_sweep_realin0,RI_nolag_R8,1,10,missed:5 dropped:4
+lag_sweep_E,E_L0.20_R8,3,10,dropped:4 missed:3
+lag_sweep_ft,FT_L0.12_R8,5,10,dropped:4 missed:1
+lag_sweep_ft,FT_L0.20_R8,3,10,pushed:2 dropped:4 missed:1
+lag_sweep_realin_ft,RIFT_L0.20_R8,1,10,missed:3 dropped:6
+lag_sweep_realin_ft0,RIFT_nolag_R8,8,10,dropped:2
+lag_sweep_lagrealin_ft,LAGREALIN_L0.12_R8,4,10,dropped:6
+lag_sweep_lagrealin_ft,LAGREALIN_L0.20_R8,3,10,pushed:2 dropped:4 missed:1
+lag_sweep_lagrealin_ft0,LAGREALIN_nolag_R8,0,10,pushed:7 missed:3

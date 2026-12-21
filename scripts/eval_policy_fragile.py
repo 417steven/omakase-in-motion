@@ -27,6 +27,7 @@ import torch
 
 from omakase.fragile import BELT_SPEEDS, FAIL_LABELS, T_GRID, FragileObs, FragileParams, FragileSushiEnv, \
     NoisyTracker, PadSensor
+from omakase.env import FPS
 from omakase.expert import IK
 from omakase.grasp import ForceGuard, GraspController, Teacher
 from omakase.tracker import DecomposedController
@@ -41,6 +42,43 @@ def batch(st, obs, device):
     for cam in ("front", "wrist"):
         b[f"observation.images.{cam}"] = (torch.from_numpy(obs[cam]).permute(2, 0, 1).float() / 255.0)[None].to(device)
     return b
+
+
+class AsyncChunks:
+    """Real-arm style background inference for Diffusion Policy. Every `replan` control steps an inference
+    starts from the current observation; its chunk arrives `delay` steps later and is used from there on
+    (its first `delay` actions, meant for the time it was running, are skipped). Until then the previous
+    chunk keeps running. The first chunk of an episode is used at once (the arm waits for it at home)."""
+
+    def __init__(self, policy, delay, replan):
+        assert hasattr(policy, "predict_action_chunk"), "--infer-delay needs a Diffusion Policy"
+        c = policy.config
+        self.p, self.d = policy, delay
+        self.R = max(replan or delay, delay, 1)
+        n_max = c.horizon - c.n_obs_steps + 1
+        assert self.d + self.R <= n_max, f"delay + replan must be <= {n_max} steps"
+        c.n_action_steps = n_max
+
+    def reset(self):
+        self.k, self.cur, self.pending = 0, None, None
+
+    def __call__(self, b):
+        p = self.p
+        p._queues["action"].append(None)       # select_action then only updates the observation history
+        p.select_action(b)
+        if self.pending is not None and self.k >= self.pending[0] + self.d:
+            self.cur, self.pending = self.pending, None
+        if self.k % self.R == 0:
+            b2 = dict(b)
+            if p.config.image_features:
+                b2["observation.images"] = torch.stack([b[key] for key in p.config.image_features], dim=-4)
+            self.pending = (self.k, p.predict_action_chunk(b2))
+            if self.cur is None or self.d == 0:
+                self.cur, self.pending = self.pending, None
+        k0, chunk = self.cur
+        a = chunk[:, min(self.k - k0, chunk.shape[1] - 1)]
+        self.k += 1
+        return a
 
 
 def main():
@@ -69,11 +107,29 @@ def main():
     ap.add_argument("--crush-set", type=float, default=3.0, help="ball sushi: mm, 夾散 rule")
     ap.add_argument("--residual", default=None,
                     help="group E: residual.pt from rl_residual_D.py, added (deterministic) to D's action")
+    ap.add_argument("--arm-lag", type=float, default=0.0,
+                    help="s; the arm executes each command this late (real Cello: ~0.13 s)")
+    ap.add_argument("--lead", type=float, default=None,
+                    help="s; tracking base predicted this far ahead (trained with omakase.tracker.TAU = 0.12; "
+                         "the real arm used 0.2)")
+    ap.add_argument("--infer-delay", type=float, default=0.0,
+                    help="s; emulate background inference: a chunk planned from step k's observation is used "
+                         "from step k + delay on, the old chunk runs meanwhile (real arm: ~0.27 s)")
+    ap.add_argument("--replan", type=int, default=None,
+                    help="with --infer-delay: start a new inference every this many control steps (>= delay)")
+    ap.add_argument("--real-inputs", action="store_true",
+                    help="feed what the real arm has: pad compression 0 (no pad sensor), sushi width fixed 25 mm")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
 
     policy, pre, post, pcfg = load_policy(args.policy, args.device, args.temporal_ensemble,
                                           args.n_action_steps, args.ddim_steps)
+    if args.lead is not None:
+        import omakase.tracker as TR
+        TR.TAU = args.lead
+    lag_steps = int(round(args.arm_lag * FPS))
+    chunker = AsyncChunks(policy, int(round(args.infer_delay * FPS)), args.replan) \
+        if (args.infer_delay > 0 or args.replan) else None
     adim = pcfg.output_features["action"].shape[0]
     variant = "D" if adim == 9 else "F"
     if args.balls:
@@ -104,6 +160,7 @@ def main():
                 cfg = episode_cfg(seed, speed)
                 fp = FragileParams.sample(np.random.default_rng(seed + 11), t=t, vel_err=args.vel_err)
                 obs = env.reset(cfg, fp)
+                env.act_delay = lag_steps
                 # same sensor seeds as the scripted groups (GraspController draws tracker, then pad)
                 r = np.random.default_rng(seed + 23)
                 tracker.reset(np.random.default_rng(r.integers(1 << 31)))
@@ -114,14 +171,19 @@ def main():
                 if guard is not None:
                     guard.reset()
                 policy.reset()
+                if chunker is not None:
+                    chunker.reset()
                 frames, t_inf, grip_max, trace = [], [], 0.0, []
                 for k in range(cfg.max_steps):
                     tracker.update()
                     pad.update(float(env.pad_comp().mean()))
                     st = obsb.state(tracker, pad)
+                    if args.real_inputs:                 # state ends with 5 opening, 5 pad, 5 width (mm)
+                        st[-10:-5], st[-5:] = 0.0, 25.0
                     tic = time.perf_counter()
                     with torch.inference_mode():
-                        a = post(policy.select_action(pre(batch(st, obs, args.device))))
+                        b = pre(batch(st, obs, args.device))
+                        a = post(chunker(b) if chunker is not None else policy.select_action(b))
                     t_inf.append(time.perf_counter() - tic)
                     a = a.squeeze(0).float().cpu().numpy()
                     a_pol = a.copy()                     # the policy's own output (D: 9-dim, before IK)
