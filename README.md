@@ -4,12 +4,55 @@ A MuJoCo simulation of the CSIE5117 final project (team 15) for running the full
 **sushi conveyor → scripted demos → LeRobotDataset → train ACT / Diffusion Policy → score in sim**.
 Get the code and experiment design working in sim before moving to the real arm.
 
+## Results at a glance
+
+The robot picks a fragile rice sushi off a moving belt and puts it on a plate. Everything below is the latest simulation, with the final sushi material (`r3_082`).
+
+![Successful grasp: front and wrist cameras](assets/readme/grasp_success.gif)
+
+*Force rule C (stop at 1 N, close at 10 mm/s), belt at 10 cm/s.*
+
+### 1. The sushi model is fitted to real press tests
+
+<img src="assets/readme/press_fit.png" width="560" alt="Force against press depth: measured points and the fitted ball model"> <img src="assets/readme/ball_sushi.jpg" width="300" alt="1438-ball sushi model under the press plate">
+
+The sushi is 1438 small balls. One material is fitted to two press tests on real sushi (a disk, and a plate the size of the gripper face). It matches the gripper-face test well (RMSE 0.56 N) and is too soft in the disk test (1.95 N). Darker orange means more permanent squash. Details: [fits/2026-12-16_fit_joint29](fits/2026-12-16_fit_joint29/README.md).
+
+### 2. Close fast and stop on force
+
+![On-plate success by belt speed](assets/readme/success_by_belt_speed.png)
+
+| Group | Tracking | When to stop closing | On plate | Mean dent |
+|---|---|---|---|---|
+| Oracle | computed | force rule using the true sushi state, 0.8 N | **30/30** | 4.7 mm |
+| C | computed | pad force reaches 1 N, closing at 10 mm/s | **30/30** | 6.5 mm |
+| E | computed | D + PPO residual | 26/30 | 5.1 mm |
+| F | learned | learned (Diffusion Policy) | 23/30 | 4.7 mm |
+| D | computed | learned (Diffusion Policy) | 21/30 | 4.8 mm |
+| A | computed | fixed 18 mm opening, bare fingers | 19/30 | 5.3 mm |
+| B | computed | fixed 18 mm opening, soft pads | 17/30 | 4.1 mm |
+
+Success means the sushi ends on the plate in one piece. Closing too slowly, too hard or too softly fails in different ways (the 2 N case does reach the plate, but keeps an 11.8 mm dent):
+
+![Failure cases from the wrist camera](assets/readme/failure_cases.gif)
+
+Details: [evals/2026-12-19_r3_082](evals/2026-12-19_r3_082/README.md).
+
+### 3. Sim-to-real: lag and missing sensors
+
+![Policy D under real-arm timing and inputs](assets/readme/sim_to_real.png)
+
+The real arm reacts 0.13 s late, one inference takes 0.27 s, and there is no pad sensor. Emulating all of this in the sim drops policy D from 24/30 to 0/10. Fine-tuning on the same conditions recovers 4/10. The three fine-tuned models have not been tested on the real arm yet. Details: [evals/2026-12-22_sim_to_real](evals/2026-12-22_sim_to_real/README.md). The real-arm code and logs are on the [`sim2real-real-arm`](https://github.com/417steven/omakase-in-motion/tree/sim2real-real-arm) branch.
+
+**More videos:** [strategies and policies](https://github.com/417steven/omakase-in-motion/releases/tag/eval-r3-082-2026-12-19), [press tests](https://github.com/417steven/omakase-in-motion/releases/tag/press-fit-joint29-2026-12-16).
+
 ## What is in this repository
 
 - **Hard sushi (nigiri / tamago) pipeline:** this README. `omakase/`, `scripts/gen_demos.py`, `scripts/eval_policy.py`, `scripts/run_*.sh`.
 - **Fragile rice-only sushi** (soft pads, force rule, groups A–F, parameters still to be measured on the real arm): [README_fragile.md](README_fragile.md). Its scene options default to the hard-sushi scene, so both share the same code.
-- **Final report and slides:** `docs/`.
-- **Trained models:** on this repository's [Releases](https://github.com/417steven/omakase-in-motion/releases) page, one tar per model (the `pretrained_model` folder only, no optimizer state): `models-hard-2026-12-14` (ACT / Diffusion Policy, hard sushi) and `models-fragile-2026-12-14` (D, F and E, fragile sushi).
+- **Latest results:** `evals/` (strategies, policies, sim-to-real) and `fits/` (sushi material).
+- **Report and slides:** `docs/` (up to 2026-12-09, before the final material).
+- **Trained models:** on this repository's [Releases](https://github.com/417steven/omakase-in-motion/releases) page, one tar per model (the `pretrained_model` folder only, no optimizer state): `sim-to-real-2026-12-22` (three fine-tunes of D), `eval-r3-082-2026-12-19` (D, F and E on the final material), `models-fragile-2026-12-14` (earlier D, F and E) and `models-hard-2026-12-14` (ACT / Diffusion Policy, hard sushi).
 - **Not included (too large for git):** datasets (`data/`, ~7.6 GB), full training outputs (`outputs/`, ~27 GB), per-episode results and videos (`results*/`, `videos/`). They stay on the lab NAS under `Workspace/Steven/omakase_sim` and `Workspace/Steven/omakase_fragile`.
 - **Setup:** Python 3.12, `pip install -r requirements.txt` (MuJoCo 4.0, LeRobot 0.7).
 
